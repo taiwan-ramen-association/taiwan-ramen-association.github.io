@@ -1,9 +1,31 @@
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onSchedule }        = require('firebase-functions/v2/scheduler');
+const logger                = require('firebase-functions/logger');
 const { initializeApp }     = require('firebase-admin/app');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue, FieldPath, Timestamp } = require('firebase-admin/firestore');
 const { getMessaging }      = require('firebase-admin/messaging');
+const { getStorage, getDownloadURL } = require('firebase-admin/storage');
+const { runRazuru }         = require('./razuru');
 
 initializeApp();
+
+// Razuru 每日猜謎（第四段）：每小時 50 分對帳一次——補排程、先做好明天的題目、處理下架。
+// launchDate 沒設時只試算（寫進 log）。細節見 razuru.js、ramen-finder-notes/daily-puzzle-system.md §四。
+exports.razuruHourly = onSchedule(
+  { schedule: '50 * * * *', timeZone: 'Asia/Taipei', timeoutSeconds: 120, memory: '256MiB', maxInstances: 1 },
+  async () => {
+    await runRazuru({
+      db: getFirestore(),
+      bucket: getStorage().bucket(),
+      getDownloadURL,
+      Timestamp,
+      FieldPath,
+      fetch: globalThis.fetch,
+      now: new Date(),
+      log: logger,
+    });
+  }
+);
 
 exports.notifyOnIssueReport = onDocumentCreated(
   'issueReports/{reportId}',
