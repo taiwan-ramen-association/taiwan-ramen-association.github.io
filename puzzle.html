@@ -1,0 +1,428 @@
+<!--
+  ╔══════════════════════════════════════════════════════════════════╗
+  ║              台灣拉麵協會 著作權聲明 / Copyright Notice           ║
+  ╠══════════════════════════════════════════════════════════════════╣
+  ║                                                                  ║
+  ║  本網站所有資料，包含但不限於店家資訊、評論、評分、照片，           ║
+  ║  均為台灣拉麵協會之編輯著作，受中華民國著作權法第 7 條保護。       ║
+  ║                                                                  ║
+  ║  ⚠️  嚴禁以下行為：                                               ║
+  ║    · 以爬蟲、自動化程式或任何方式大量擷取本站資料                  ║
+  ║    · 將本站資料用於 AI 模型訓練或任何機器學習用途                  ║
+  ║    · 未經書面授權將資料轉載、販售或用於商業目的                    ║
+  ║                                                                  ║
+  ║  違者將依著作權法及相關法規追究民事損害賠償及刑事責任。            ║
+  ║  如需授權合作，請聯繫本協會。                                      ║
+  ║                                                                  ║
+  ║  All data on this site is protected under ROC Copyright Law.     ║
+  ║  Unauthorized scraping, AI training use, or redistribution       ║
+  ║  will result in legal action.                                    ║
+  ║                                                                  ║
+  ╚══════════════════════════════════════════════════════════════════╝
+-->
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-D5PB53XF7P"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-D5PB53XF7P');
+</script>
+<script>if(localStorage.getItem('darkMode')==='1')document.documentElement.classList.add('dark-early');</script>
+<!-- Razuru 每日拉麵猜謎 遊戲頁（2026-11-30 第五段）。規格：ramen-finder-notes/daily-puzzle-system.md；程式 js/puzzle.js、js/puzzle-core.js
+     上線前只開 admin（功能權限「每日猜謎」），所以先 noindex；上線日拿掉 noindex、加進 sitemap.xml -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, interactive-widget=resizes-content">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="canonical" href="https://www.taiwanramen.org/puzzle.html">
+<meta name="theme-color" content="#C8272D">
+<meta name="description" content="每天一張拉麵店的照片，6 次機會猜出是哪一家。台灣拉麵協會的每日拉麵猜謎。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Razuru 每日拉麵猜謎 | 台灣拉麵協會">
+<meta property="og:description" content="每天一張拉麵店的照片，6 次機會猜出是哪一家。">
+<meta property="og:url" content="https://www.taiwanramen.org/puzzle.html">
+<meta property="og:image" content="https://www.taiwanramen.org/assets/icons/06.jpeg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://www.taiwanramen.org/assets/icons/06.jpeg">
+<title>Razuru 每日拉麵猜謎 | 台灣拉麵協會</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@700;900&family=Noto+Sans+TC:wght@300;400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+
+  /* 配色、頁首、卡片、標籤、按鈕、提示框都照 shop.html */
+  :root {
+    --red: #C8272D;
+    --red-dark: #9b1e23;
+    --red-light: #f7eaea;
+    --ink: #1a1209;
+    --paper: #faf7f2;
+    --stone: #8a7d6e;
+    --line: #e8e0d4;
+    --white: #ffffff;
+    --bg: #f2ece3;
+    --open-txt: #2d7a2d;
+    --header-h: 52px;
+    --pz-bar-h: 92px;
+  }
+  body.dark {
+    --red: #e04848;
+    --red-dark: #C8272D;
+    --red-light: #2e1515;
+    --ink: #e8e2d8;
+    --paper: #141210;
+    --stone: #9a8d7e;
+    --line: #2e2820;
+    --white: #1e1c18;
+    --bg: #0e0c09;
+    --open-txt: #5db85d;
+  }
+  html.dark-early { background: #141210; }
+
+  body {
+    font-family: 'Noto Sans TC', sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    min-height: 100vh;
+  }
+
+  /* ── HEADER ── */
+  .sp-header {
+    position: sticky; top: 0; z-index: 100;
+    height: var(--header-h);
+    background: var(--white);
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 14px;
+  }
+  .sp-back-btn {
+    display: flex; align-items: center; gap: 4px;
+    color: var(--red); text-decoration: none;
+    font-size: 14px; font-weight: 500;
+    flex-shrink: 0;
+  }
+  .sp-back-btn:hover { opacity: 0.8; }
+  .sp-header-title {
+    flex: 1; font-size: 14px; font-weight: 600; color: var(--ink);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    min-width: 0;
+  }
+  .sp-share-btn {
+    flex-shrink: 0;
+    border: 1px solid var(--line); background: none; border-radius: 8px;
+    padding: 4px 10px; font-size: 12px; color: var(--stone); cursor: pointer;
+    font-family: inherit; transition: color 0.15s, border-color 0.15s;
+    white-space: nowrap;
+  }
+  .sp-share-btn:hover { color: var(--red); border-color: var(--red); }
+
+  /* ── MAIN ── */
+  #mainContent {
+    max-width: 600px;
+    margin: 0 auto;
+    padding: 14px 14px 40px;
+  }
+  body.pz-playing #mainContent { padding-bottom: calc(var(--pz-bar-h) + 24px); }
+
+  .sp-card {
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    margin-bottom: 14px;
+  }
+  .tag {
+    font-size: 11px; padding: 2px 8px; border-radius: 10px;
+    background: var(--red-light); color: var(--red-dark); font-weight: 500;
+  }
+  .tag-gray { background: #f0ece6; color: var(--stone); }
+  body.dark .tag-gray { background: #28221c; }
+  .note-box {
+    background: #fffae8; border-left: 3px solid #f0c84a;
+    border-radius: 0 6px 6px 0; padding: 7px 10px;
+    font-size: 12px; color: #6b5500; line-height: 1.5; margin-bottom: 10px;
+  }
+  body.dark .note-box { background: #1e1a08; border-left-color: #806820; color: #c8a850; }
+  .link-btn {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 6px 11px; border-radius: 8px; font-size: 12px;
+    font-family: 'Noto Sans TC', sans-serif;
+    text-decoration: none; font-weight: 500; transition: opacity 0.15s;
+  }
+  .link-btn:active { opacity: 0.7; }
+  .link-shop { background: var(--red-light); color: var(--red-dark); }
+  .link-ig { background: #fcedf5; color: #c2366a; }
+  body.dark .link-shop { color: var(--red); }
+  body.dark .link-ig { background: #2a1020; color: #e06090; }
+  .login-prompt-btn {
+    padding: 10px 24px; background: var(--red); color: #fff;
+    border: none; border-radius: 20px; font-size: 13px; font-weight: 600;
+    cursor: pointer; font-family: inherit; transition: opacity 0.15s;
+  }
+  .login-prompt-btn:hover { opacity: 0.85; }
+
+  /* ── 訊息（讀取中、還沒開放、休息日、下架、還沒公布、讀取失敗）── */
+  .pz-state {
+    text-align: center; padding: 48px 20px;
+    color: var(--stone); font-size: 14px; line-height: 1.7;
+  }
+  .pz-state b { color: var(--ink); font-size: 16px; }
+  .pz-state-icon { font-size: 40px; margin-bottom: 8px; }
+  .pz-state .login-prompt-btn { margin-top: 16px; }
+  .pz-sub { font-size: 13px; color: var(--stone); }
+
+  /* ── 題目 ── */
+  .pz-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .pz-no {
+    font-family: 'Noto Serif TC', serif;
+    font-size: 22px; font-weight: 900; color: var(--ink); line-height: 1.2;
+  }
+  .pz-date { font-size: 13px; color: var(--stone); }
+  .pz-left { margin-left: auto; font-size: 12px; color: var(--stone); white-space: nowrap; }
+  .pz-slots { display: flex; gap: 6px; margin-bottom: 10px; }
+  .pz-slot {
+    flex: 1; height: 30px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--white);
+    display: flex; align-items: center; justify-content: center; font-size: 16px;
+  }
+  .pz-slot.now { border-color: var(--red); }
+  .pz-frame {
+    position: relative; min-height: 220px;
+    background: #1a1209; border-radius: 14px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .pz-frame img { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; }
+  .pz-frame-msg {
+    position: absolute; inset: 0; display: none;
+    align-items: center; justify-content: center; text-align: center;
+    color: #d8cfc2; font-size: 13px; padding: 20px; cursor: pointer;
+  }
+  .pz-frame.loading .pz-frame-msg.loading,
+  .pz-frame.broken .pz-frame-msg.broken { display: flex; }
+  .pz-frame.broken img { visibility: hidden; }
+  .pz-hints { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+  .pz-hints .tag { font-size: 12px; padding: 3px 10px; }
+  .pz-tries { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .pz-try {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--white); border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 10px; font-size: 13px;
+  }
+  .pz-try.hit { border-color: var(--open-txt); }
+  .pz-try-emoji { font-size: 16px; flex-shrink: 0; }
+  .pz-try-name { flex: 1; min-width: 0; }
+  .pz-try-name small { margin-left: 6px; font-size: 11px; color: var(--stone); }
+  .pz-try-clue { font-size: 11px; color: var(--stone); text-align: right; }
+
+  /* ── 公布答案 ── */
+  .pz-reveal { padding: 16px; }
+  .pz-rv-title { font-size: 15px; font-weight: 700; margin-bottom: 8px; }
+  .pz-rv-name {
+    font-family: 'Noto Serif TC', serif;
+    font-size: 22px; font-weight: 900; color: var(--ink); line-height: 1.3;
+  }
+  .pz-rv-town { font-size: 13px; color: var(--stone); margin: 2px 0 10px; }
+  .pz-rv-credit { font-size: 12px; color: var(--stone); margin-bottom: 10px; }
+  .pz-rv-credit a { color: var(--red); }
+  .pz-rv-links { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+  .pz-grid { font-size: 22px; letter-spacing: 2px; margin-bottom: 10px; }
+  .pz-stats {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    text-align: center; margin: 16px 0 4px;
+  }
+  .pz-stat b { display: block; font-family: 'Noto Serif TC', serif; font-size: 20px; font-weight: 900; }
+  .pz-stat span { font-size: 11px; color: var(--stone); }
+  .pz-stats-note { font-size: 12px; color: var(--stone); margin-top: 14px; }
+  .pz-save { font-size: 12px; color: var(--stone); margin-top: 8px; line-height: 1.6; }
+  .pz-link-btn {
+    background: none; border: none; padding: 0; font: inherit;
+    color: var(--red); font-weight: 600; text-decoration: underline; cursor: pointer;
+  }
+  .pz-next {
+    font-size: 12px; color: var(--stone); margin-top: 16px; padding-top: 12px;
+    border-top: 1px solid var(--line); text-align: center;
+  }
+  .pz-next .sp-share-btn { margin-left: 6px; }
+
+  /* ── 下方搜尋列（手機優先，固定在畫面下方）── */
+  .pz-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 200;
+    background: var(--white); border-top: 1px solid var(--line);
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  }
+  .pz-bar-inner { max-width: 600px; margin: 0 auto; position: relative; }
+  .pz-bar-row { display: flex; gap: 6px; }
+  .pz-input {
+    flex: 1; min-width: 0;
+    font-size: 16px;   /* 小於 16px 的話 iPhone 一點就放大 */
+    padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--paper); color: var(--ink); font-family: inherit;
+  }
+  .pz-input:focus { outline: none; border-color: var(--red); }
+  .pz-btn {
+    flex-shrink: 0; padding: 9px 16px; border-radius: 10px; border: none;
+    background: var(--red); color: #fff; font-size: 14px; font-weight: 600;
+    font-family: inherit; cursor: pointer; transition: opacity 0.15s;
+  }
+  .pz-btn:disabled { opacity: 0.35; cursor: default; }
+  .pz-btn-ghost { background: none; border: 1px solid var(--line); color: var(--stone); }
+  .pz-btn-ghost.armed { border-color: var(--red); color: var(--red); }
+  .pz-bar-note { font-size: 11px; color: var(--stone); margin-top: 5px; text-align: center; }
+  .pz-suggest {
+    position: absolute; left: 0; right: 0; bottom: calc(100% + 8px);
+    list-style: none; background: var(--white);
+    border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.1);
+    max-height: min(50vh, 360px); overflow-y: auto;
+  }
+  .pz-sug {
+    width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    padding: 10px 12px; background: none; border: none; border-bottom: 1px solid var(--line);
+    text-align: left; font-family: inherit; font-size: 14px; color: var(--ink); cursor: pointer;
+  }
+  .pz-suggest li:last-child .pz-sug { border-bottom: none; }
+  .pz-sug:hover:not(:disabled) { background: var(--red-light); }
+  .pz-sug:disabled { opacity: 0.45; cursor: default; }
+  .pz-sug-town { font-size: 12px; color: var(--stone); white-space: nowrap; }
+  .pz-sug-empty { padding: 12px; font-size: 13px; color: var(--stone); }
+
+  /* ── 玩法說明 ── */
+  .pz-modal {
+    position: fixed; inset: 0; z-index: 1000;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .pz-modal-card {
+    background: var(--white); color: var(--ink);
+    border-radius: 16px; width: 100%; max-width: 460px; max-height: 88vh; overflow-y: auto;
+    padding: 18px 18px 16px; font-size: 13px; line-height: 1.7;
+  }
+  .pz-modal-head { display: flex; align-items: center; margin-bottom: 8px; }
+  .pz-modal-head b { flex: 1; font-family: 'Noto Serif TC', serif; font-size: 18px; font-weight: 900; }
+  .pz-modal-x { background: none; border: none; font-size: 18px; color: var(--stone); cursor: pointer; padding: 4px 6px; }
+  .pz-modal-card h4 { font-size: 13px; margin: 12px 0 2px; color: var(--red-dark); }
+  body.dark .pz-modal-card h4 { color: var(--red); }
+  .pz-modal-card ol, .pz-modal-card ul { padding-left: 20px; }
+  .pz-modal-card ul { list-style: none; padding-left: 2px; }
+  .pz-modal-ok { display: block; margin: 16px auto 0; }
+
+  /* ── TOAST（同 shop.html）── */
+  #stampToast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: rgba(30,20,14,0.9); color: #fff;
+    padding: 9px 20px; border-radius: 20px;
+    font-size: 13px; font-weight: 500;
+    white-space: nowrap; z-index: 3000;
+    opacity: 0; transition: opacity 0.25s, transform 0.25s;
+    pointer-events: none;
+  }
+  #stampToast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  body.pz-playing #stampToast { bottom: calc(var(--pz-bar-h) + 16px); }
+</style>
+</head>
+<body>
+
+<header class="sp-header">
+  <a href="finder.html" class="sp-back-btn">← 回搜尋器</a>
+  <span class="sp-header-title">Razuru 每日拉麵猜謎</span>
+  <button type="button" class="sp-share-btn" id="rulesBtn">玩法</button>
+</header>
+
+<main id="mainContent">
+  <div class="note-box" id="notice" hidden></div>
+
+  <!-- 讀取中、還沒開放、休息日、下架、還沒公布、讀取失敗：由 puzzle.js 填 -->
+  <div class="pz-state" id="state"><p class="pz-sub">讀取中…</p></div>
+
+  <div id="game" hidden>
+    <div class="pz-head">
+      <span class="pz-no" id="pzNo"></span>
+      <span class="pz-date" id="pzDate"></span>
+      <span class="pz-left" id="pzLeft"></span>
+    </div>
+    <div class="pz-slots" id="pzSlots"></div>
+    <div class="pz-frame" id="pzFrame">
+      <img id="pzImg" alt="">
+      <div class="pz-frame-msg loading">照片載入中…</div>
+      <div class="pz-frame-msg broken" id="pzImgRetry">照片載入失敗，點這裡重試</div>
+    </div>
+    <div class="pz-hints" id="pzHints"></div>
+    <ol class="pz-tries" id="pzTries"></ol>
+
+    <section class="sp-card pz-reveal" id="reveal" hidden>
+      <div class="pz-rv-title" id="rvTitle"></div>
+      <div class="pz-rv-name" id="rvName"></div>
+      <div class="pz-rv-town" id="rvTown"></div>
+      <div class="note-box" id="rvNote" hidden></div>
+      <div class="pz-rv-credit" id="rvCredit" hidden></div>
+      <div class="pz-rv-links" id="rvLinks"></div>
+      <div class="pz-grid" id="rvGrid"></div>
+      <button type="button" class="login-prompt-btn" id="rvShare">分享成績</button>
+      <div id="rvStats"></div>
+      <div class="pz-save" id="rvSave" hidden></div>
+      <div class="pz-next" id="rvNext"></div>
+    </section>
+  </div>
+</main>
+
+<!-- 下方搜尋列：只能從清單選店 -->
+<div class="pz-bar" id="bar" hidden>
+  <div class="pz-bar-inner">
+    <ul class="pz-suggest" id="pzSuggest" hidden></ul>
+    <div class="pz-bar-row">
+      <input id="pzInput" class="pz-input" type="search" placeholder="輸入店名的任一段" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-label="輸入店名">
+      <button type="button" class="pz-btn" id="pzGuess" disabled>猜</button>
+      <button type="button" class="pz-btn pz-btn-ghost" id="pzSkip">跳過</button>
+    </div>
+    <div class="pz-bar-note">只能從清單選店，清單只有營業中的店</div>
+  </div>
+</div>
+
+<!-- 玩法說明：第一次來自動打開，之後按頁首「玩法」 -->
+<div class="pz-modal" id="rules" hidden role="dialog" aria-modal="true" aria-labelledby="rulesTitle">
+  <div class="pz-modal-card">
+    <div class="pz-modal-head">
+      <b id="rulesTitle">怎麼玩</b>
+      <button type="button" class="pz-modal-x" id="rulesClose" aria-label="關閉">✕</button>
+    </div>
+    <p>每天一張拉麵店的照片，猜猜是哪一家！全台灣同一題，台灣時間 00:00 換題。</p>
+    <h4>6 次機會</h4>
+    <p>猜錯或跳過一次，就多一個提示：</p>
+    <ol>
+      <li>粗格子的馬賽克＋照片分類</li>
+      <li>格子細一點的馬賽克</li>
+      <li>格子更細的馬賽克</li>
+      <li>清晰照片</li>
+      <li>＋縣市</li>
+      <li>＋鄉鎮市區、店名字數（完整店名含分店名，不算空白）</li>
+    </ol>
+    <h4>怎麼猜</h4>
+    <p>輸入店名的任一段，從清單選店，再按「猜」。清單只有營業中的店。跳過也算用掉一次。</p>
+    <h4>猜錯時的提示</h4>
+    <ul>
+      <li>🟦 同品牌，但不是這家分店</li>
+      <li>🟩 同一個鄉鎮市區</li>
+      <li>🟨 同縣市</li>
+      <li>🟧 不同縣市，直線 50 公里內</li>
+      <li>⬜ 超過 50 公里</li>
+    </ul>
+    <h4>成績</h4>
+    <p>連勝是連續猜中的天數；連續遊玩是每天至少猜一次或跳過一次就算。沒有題目的日子不影響。不登入也能玩，成績存在這台裝置；登入後存到帳號。</p>
+    <button type="button" class="login-prompt-btn pz-modal-ok" id="rulesOk">開始猜</button>
+  </div>
+</div>
+
+<div id="stampToast"></div>
+
+<script src="js/puzzle-core.js"></script>
+<script src="js/puzzle.js"></script>
+</body>
+</html>
