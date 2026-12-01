@@ -6,7 +6,11 @@
 const DAY_MS = 86400000;
 const TW_OFFSET_MS = 8 * 3600000;   // 台灣 UTC+8，沒有日光節約
 const LOOK = 7;                      // 前後幾天內算「太近」（同一題、同一家店）
-const FILES = ['s1', 's2', 's3', 's4'];
+// 每題的照片（2026-12-01 起 3×3 拼圖取代 s1～s3 馬賽克）：s4＝完整照片（沿用舊名）、t0～t8＝正中央正方形切的 9 塊。
+// 拼圖順序由 tiles.seed 決定（遊戲 js/puzzle-core.js rzDeal 算），這裡只照抄 seed
+const TILE_KEYS = ['t0', 't1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'];
+const FILES = ['s4', ...TILE_KEYS];
+const SEED_MAX = 2147483647;         // firestore.rules validPuzzleTiles 同一個範圍
 const MIN_ACTIVE_SHOPS = 300;        // data.json 營業中少於這個數＝資料異常（空檔、截斷），這次不動
 const KEY_PREFIX = 'razuru:';        // 混淆金鑰由 'razuru:'＋日期算出（試玩日沒有題號，所以用日期）
 
@@ -82,8 +86,11 @@ function shopsFromData(rows) {
 const activeCount = shops => Object.values(shops).filter(s => s.active).length;
 
 // ── 題目能不能出 ──
-const hasFiles = p => !!(p && p.files && FILES.every(k => typeof p.files[k] === 'string' && p.files[k]));
-// 能出回傳 null；不能出回傳 swaps 用的原因（'withdrawn'＝下架、不存在或缺圖；'closed'＝店家不是營業中）
+// 順序種子：整數 0～SEED_MAX，其他一律當成沒有
+const seedOf = p => { const v = p && p.tiles && p.tiles.seed; return Number.isInteger(v) && v >= 0 && v <= SEED_MAX ? v : null; };
+// 10 張照片都有、也有順序種子（2026-12-01 以前的題目要先在後台「舊題轉成拼圖」）
+const hasFiles = p => !!(p && p.files && FILES.every(k => typeof p.files[k] === 'string' && p.files[k])) && seedOf(p) !== null;
+// 能出回傳 null；不能出回傳 swaps 用的原因（'withdrawn'＝下架、不存在、缺圖或沒有順序；'closed'＝店家不是營業中）
 function unplayable(p, shops) {
   if (!p || p.status !== 'approved' || !hasFiles(p)) return 'withdrawn';
   const s = shops[p.shopId];
@@ -197,11 +204,21 @@ function puzzleIdFromUrl(url) {
   return parts[0] === 'puzzles' && parts[1] ? parts[1] : null;
 }
 
+// puzzleDays 的 img → 題目 ID：解開 s4 的網址。新舊格式的 s4 都有混淆；
+// 2026-12-01 以前的舊格式另有沒混淆的 s1，解不出來時再看它（切換當天，今天的題目還是舊格式）
+function dayPuzzleId(day, img) {
+  if (!img) return null;
+  if (typeof img.s4 === 'string' && img.s4) {
+    try { const id = puzzleIdFromUrl(deobfuscate(day, img.s4)); if (id) return id; } catch (e) { /* 解不開＝認不出來 */ }
+  }
+  return puzzleIdFromUrl(img.s1);
+}
+
 // 今天已公開的題目跟排程對不上（23:50 之後才改了明天的排程）→ 排程改回實際公開的那題，之後下架才找得到
 function repairToday(s) {
   const doc = s.dayDocs[s.today];
   if (!doc || doc.status !== 'live' || !doc.img) return null;
-  const pid = puzzleIdFromUrl(doc.img.s1);
+  const pid = dayPuzzleId(s.today, doc.img);
   const cur = s.schedule[s.today];
   if (!pid || (cur && cur.puzzleId === pid)) return null;
   return {
@@ -213,6 +230,7 @@ function repairToday(s) {
 
 // ── 玩家讀的 puzzleDays ──
 // 圖片網址缺任何一張就回 null（不出壞掉的題目）。ts：毫秒 → Firestore Timestamp
+// img：10 張全部混淆（舊格式的 s1 沒混淆，2026-12-01 起第 1 塊也混淆）；tiles.seed：拼圖順序，遊戲用 rzDeal 算
 function buildDay(day, launchDate, p, shop, urls, ts) {
   const url = k => urls[p.files[k]];
   if (!FILES.every(k => url(k))) return null;
@@ -222,7 +240,8 @@ function buildDay(day, launchDate, p, shop, urls, ts) {
     publishAt: ts(publishAtMs(day)),
     category: String(p.category || 'other'),
     a: obfuscate(day, p.shopId),
-    img: { s1: url('s1'), s2: obfuscate(day, url('s2')), s3: obfuscate(day, url('s3')), s4: obfuscate(day, url('s4')) },
+    img: Object.fromEntries(FILES.map(k => [k, obfuscate(day, url(k))])),
+    tiles: { seed: seedOf(p) },
     hints: { city: shop.city, district: shop.town, nameLength: nameLength(shop.name) },
     credit: c && !c.anonymous && c.name ? { name: String(c.name), link: String(c.link || '') } : null,
     revealNote: String(p.revealNote || ''),
@@ -271,8 +290,9 @@ function planDays(s) {
   return { writes, warnings };
 }
 
-// ── 下架：已公開的日子留空殼（題號、日期、分類），清掉答案、圖片、提示、署名、備註 ──
-const SCRUB = { status: 'withdrawn', a: null, img: null, hints: null, credit: null, revealNote: '' };
+// ── 下架：已公開的日子留空殼（題號、日期、分類），清掉答案、圖片、拼圖順序、提示、署名、備註 ──
+// 舊格式的文件沒有 tiles：缺欄位當 null 比，不會因此多寫一次
+const SCRUB = { status: 'withdrawn', a: null, img: null, tiles: null, hints: null, credit: null, revealNote: '' };
 const needsScrub = doc => !!doc && Object.keys(SCRUB).some(k => !sameDoc(doc[k] === undefined ? null : doc[k], SCRUB[k]));
 // docs：{ 日期: puzzleDays 文件 | null }
 function planScrub(docs) {
@@ -283,9 +303,9 @@ function planScrub(docs) {
 }
 
 module.exports = {
-  LOOK, FILES, MIN_ACTIVE_SHOPS, KEY_PREFIX,
+  LOOK, FILES, TILE_KEYS, SEED_MAX, MIN_ACTIVE_SHOPS, KEY_PREFIX,
   twDay, addDays, diffDays, weekday, publishAtMs, isDay, horizonEnd, numberOf, nameLength,
-  obfuscate, deobfuscate, shopsFromData, activeCount, unplayable, heatOf,
-  daysToFill, wantHeat, pickPuzzle, fillSchedule, puzzleIdFromUrl, repairToday,
+  obfuscate, deobfuscate, shopsFromData, activeCount, seedOf, unplayable, heatOf,
+  daysToFill, wantHeat, pickPuzzle, fillSchedule, puzzleIdFromUrl, dayPuzzleId, repairToday,
   buildDay, sameDoc, buildTargets, neededPaths, planDays, needsScrub, planScrub,
 };

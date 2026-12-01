@@ -9,7 +9,8 @@
 //   混淆  rzDecode
 //   店家  rzShopsFromData, rzPlayableList, rzSearch
 //   遊戲  rzClue, rzMarks, rzStage, rzImageKey, rzSolved, rzOver, rzCleanTries, rzShareText
-//   練習  rzNameLength, rzPracticeable, rzPracticeDay, rzShuffle（練習模式 puzzle.html?practice，2026-12-01）
+//   拼圖  rzSeed, rzNewSeed, rzSeededRand, rzDeal, rzStageLayout, rzTileGeom, rzImgOf（3×3 拼圖，2026-12-01 起取代馬賽克）
+//   練習  rzNameLength, rzPracticeable, rzSeedOf, rzPracticeDay, rzShuffle（練習模式 puzzle.html?practice，2026-12-01）
 //   題組  rzPublicCredit, rzPracticeItem, rzPracticeItemOk, rzPracticeSig, rzPracticeSetDoc（幹部練習題組 puzzlePractice/current）
 //   成績  rzEmptyStats, rzCleanStats, rzWithResult, rzMergeResults, rzComputeStats, rzStatsDoc, rzStaleUnfinished
 
@@ -171,6 +172,89 @@ function rzCleanTries(tries) {
     .filter(function (t) { return t === null || (typeof t === 'string' && t !== ''); })
     .slice(0, RZ_MAX_TRIES);
 }
+// ── 3×3 拼圖（2026-12-01 起取代馬賽克；daily-puzzle-system.md §三、puzzle-schema.md §一）──
+// 照片正中央的正方形切成 3×3 共 9 塊，位置 0～8：0＝左上、1＝上中、2＝右上 … 8＝右下（檔案 t0～t8）。
+// 每題的順序由亂數種子 tiles.seed 決定：同一個 seed 永遠同一個結果，所有人看到的一樣；審題「重抽」＝換 seed。
+//   第 1 階：order[0] 一塊滿版
+//   第 2 階：order[0..3] 排成 2×2
+//   第 3 階：9 塊打亂，order[k] 放在 RZ_S3_SLOTS[k]（第 2 階那 4 塊縮到左上 2×2，新的 5 塊補右邊一排和最下面一排），每塊都不在原位
+//   第 4 階：十字 5 塊（第 2／4／5／6／8 格）歸位、加綠框；四個角放在 corner[p]，四個角互相錯開
+//   第 5 階：9 塊全部歸位，拼成沒有間隔的正方形
+//   第 6 階：完整照片 s4
+// 後台 admin-bundle.js §19 另有一份同樣的算法（後台和網站分開部署），測試比對 1 萬個 seed 結果一樣
+var RZ_TILE_KEYS = ['t0', 't1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'];
+var RZ_CROSS = [1, 3, 4, 5, 7];
+var RZ_CORNERS = [0, 2, 6, 8];
+var RZ_S3_SLOTS = [0, 1, 3, 4, 2, 5, 6, 7, 8];
+var RZ_SEED_MAX = 2147483647;   // firestore.rules validPuzzleTiles 同一個範圍
+var RZ_TILE_PX = 600;           // 每塊最大幾 px（從原圖切；August 2026-12-01 定，手機看第 1 階覺得糊再加大）
+var RZ_TILE_MIN_PX = 300;       // 小於這個，建題工具提醒「第 1 階會糊」
+
+// 亂數種子：整數 0～RZ_SEED_MAX；其他一律當成沒有（null）
+function rzSeed(v) { return Number.isInteger(v) && v >= 0 && v <= RZ_SEED_MAX ? v : null; }
+// 新的種子（建題、重抽）
+function rzNewSeed() { return Math.floor(Math.random() * (RZ_SEED_MAX + 1)); }
+// 種子 → 0～1 的亂數（mulberry32，同混淆金鑰流）
+function rzSeededRand(seed) {
+  var a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// 種子 → { order: 9 塊出現的順序, corner: { 角的位置: 第 4 階放在哪一格 } }。
+// 洗到符合條件為止（平均洗 3 次左右）；萬一 100 次都不行（實際上不會）改用固定的錯開法，保證一定有結果
+function rzDeal(seed) {
+  var rand = rzSeededRand(rzSeed(seed) || 0);
+  var order = null, cor = null, i, x;
+  for (i = 0; i < 100 && !order; i++) {
+    x = rzShuffle([0, 1, 2, 3, 4, 5, 6, 7, 8], rand);
+    if (x.every(function (p, k) { return p !== RZ_S3_SLOTS[k]; })) order = x;
+  }
+  if (!order) order = RZ_S3_SLOTS.map(function (_, k) { return RZ_S3_SLOTS[(k + 1) % 9]; });
+  for (i = 0; i < 100 && !cor; i++) {
+    x = rzShuffle(RZ_CORNERS.slice(), rand);
+    if (x.every(function (p, k) { return p !== RZ_CORNERS[k]; })) cor = x;
+  }
+  if (!cor) cor = RZ_CORNERS.map(function (_, k) { return RZ_CORNERS[(k + 1) % 4]; });
+  var corner = {};
+  RZ_CORNERS.forEach(function (p, k) { corner[p] = cor[k]; });
+  return { order: order, corner: corner };
+}
+// 第 n 階（1～6）畫面上有哪幾塊、各放第幾格（不含動畫；中途回來、後台預覽、建題預覽都用這個）
+//   grid：1＝一塊滿版、2＝2×2、3＝3×3（塊間留白）、'square'＝拼好的正方形（沒有間隔）、'full'＝完整照片
+//   pieces：[{ p: 哪一塊（0～8）, slot: 第幾格（從 0 起，左到右、上到下）, ok: 第 4 階歸位、要加綠框 }]
+function rzStageLayout(deal, n) {
+  var o = deal.order, all = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  var at = function (p, slot, ok) { return { p: p, slot: slot, ok: !!ok }; };
+  if (n <= 1) return { grid: 1, pieces: [at(o[0], 0)] };
+  if (n === 2) return { grid: 2, pieces: o.slice(0, 4).map(function (p, i) { return at(p, i); }) };
+  if (n === 3) return { grid: 3, pieces: o.map(function (p, k) { return at(p, RZ_S3_SLOTS[k]); }) };
+  if (n === 4) {
+    return { grid: 3, pieces: all.map(function (p) {
+      var ok = RZ_CROSS.indexOf(p) >= 0;
+      return at(p, ok ? p : deal.corner[p], ok);
+    }) };
+  }
+  if (n === 5) return { grid: 'square', pieces: all.map(function (p) { return at(p, p); }) };
+  return { grid: 'full', pieces: [] };
+}
+// 切塊範圍：照片 w×h 正中央的正方形（邊長＝短邊），切 3×3；每塊輸出 px（最多 maxPx，原圖不夠大就用能切的大小）。
+// 完整照片 s4 是同一張照片等比縮小，所以第 6 階拉遠時正方形的位置對得上（後台 §19 pzTileGeom 同一套）
+function rzTileGeom(w, h, maxPx) {
+  var side = Math.min(w, h);
+  return { sx: (w - side) / 2, sy: (h - side) / 2, side: side,
+           px: Math.max(1, Math.min(maxPx || RZ_TILE_PX, Math.floor(side / 3))) };
+}
+// 照片網址 { s4, t0～t8 }：缺的補空字串（遊戲、練習、題組都用這個格式）
+function rzImgOf(urls) {
+  var out = {};
+  RZ_FILES.forEach(function (k) { out[k] = String((urls && urls[k]) || ''); });
+  return out;
+}
+
 // 分享文字（daily-puzzle-system.md §三「分享」）：不放照片、店名、分類。試玩日沒有題號
 // label：開頭換成別的字（練習模式傳「練習」；2026-12-01）
 function rzShareText(number, marks, solved, label) {
@@ -278,30 +362,36 @@ function rzStaleUnfinished(play, today) {
 // ── 練習模式（puzzle.html?practice，只有 admin；2026-12-01）──
 // 直接拿題庫（puzzles 文件）的題目來玩，不經排程、不混淆，所以要照排程函式 functions/razuru-core.js 同一套規則轉：
 // 測試逐項比對 buildDay 解出來的內容、unplayable、nameLength
-var RZ_FILES = ['s1', 's2', 's3', 's4'];
+// 每題的照片（同 razuru-core.js FILES）：s4＝完整照片（沿用舊名）、t0～t8＝9 塊。2026-12-01 以前的 s1～s3 馬賽克不用了
+var RZ_FILES = ['s4'].concat(RZ_TILE_KEYS);
 
 // 店名字數：完整店名（含分店名）、不算空白（同 razuru-core.js nameLength）
 function rzNameLength(name) {
   return Array.from(String(name || '').replace(/\s+/g, '')).length;
 }
 
-// 能不能拿來練習：已通過、4 張照片都有、店家營業中（同 razuru-core.js unplayable 回傳 null 的條件）。
+// 能不能拿來練習：已通過、10 張照片都有、有順序種子、店家營業中（同 razuru-core.js unplayable 回傳 null 的條件）。
 // 只差一點：還沒開幕的店（營業中＋開幕日在未來）排程函式算能出，這裡不拿來練（建題工具本來就選不到還沒開幕的店）
 function rzPracticeable(p, shops) {
   if (!p || p.status !== 'approved' || !p.files) return false;
   if (!RZ_FILES.every(function (k) { return typeof p.files[k] === 'string' && p.files[k]; })) return false;
+  if (rzSeed(p.tiles && p.tiles.seed) === null) return false;
   var s = shops.byId[p.shopId];
   return !!(s && s.active);
 }
 
-// 題庫的題目 → 遊戲用的題目（格式同 puzzle.js decodeDay；練習沒有題號）。urls：{ s1～s4: 下載網址 }
+// 題目的順序種子：題庫的題目在 tiles.seed，幹部題組的一題在 seed
+function rzSeedOf(p) { return rzSeed(p && p.tiles ? p.tiles.seed : p && p.seed); }
+
+// 題庫的題目 → 遊戲用的題目（格式同 puzzle.js decodeDay；練習沒有題號）。urls：{ s4、t0～t8: 下載網址 }
 // 幹部練習題組的一題（rzPracticeItem 產生的）也能直接丟進來：credit 已經是公開署名或 null
 function rzPracticeDay(p, shop, urls) {
   return {
     answerId: String(p.shopId),
     number: null,
     category: String(p.category || 'other'),
-    img: { s1: String(urls.s1 || ''), s2: String(urls.s2 || ''), s3: String(urls.s3 || ''), s4: String(urls.s4 || '') },
+    img: rzImgOf(urls),
+    seed: rzSeedOf(p),
     hints: { city: String(shop.city || ''), district: String(shop.town || ''), nameLength: rzNameLength(shop.name) },
     credit: rzPublicCredit(p.credit),
     revealNote: String(p.revealNote || '')
@@ -327,32 +417,35 @@ function rzShuffle(arr, rand) {
 // 一題只留遊戲要用的欄位：不放出題者帳號（createdBy）、匿名者本名、人物照同意紀錄（consent）、審核紀錄
 var RZ_PRACTICE_MAX_BYTES = 900000;   // Firestore 一份文件上限 1 MiB，留點空間
 
-// 題庫的題目 → 題組的一題。urls：{ s1～s4: 下載網址 }（admin 用 Storage SDK 拿的；網址帶 token，幹部不用 Storage 權限）
+// 題庫的題目 → 題組的一題。urls：{ s4、t0～t8: 下載網址 }（admin 用 Storage SDK 拿的；網址帶 token，幹部不用 Storage 權限）
 function rzPracticeItem(p, urls) {
   return {
     id: String(p.id),
     shopId: String(p.shopId),
     category: String(p.category || 'other'),
-    img: { s1: String(urls.s1 || ''), s2: String(urls.s2 || ''), s3: String(urls.s3 || ''), s4: String(urls.s4 || '') },
+    img: rzImgOf(urls),
+    seed: rzSeedOf(p),
     credit: rzPublicCredit(p.credit),
     revealNote: String(p.revealNote || '')
   };
 }
 
-// 題組的一題現在能不能練：店家現在還營業中（題組產生後才歇業的跳過）、4 張照片網址都是 https
+// 題組的一題現在能不能練：店家現在還營業中（題組產生後才歇業的跳過）、10 張照片網址都是 https、有順序種子。
+// 2026-12-01 以前產生的題組（s1～s4、沒有 seed）一律不能練，要回 admin 練習模式按「更新幹部題組」
 function rzPracticeItemOk(it, shops) {
   if (!it || typeof it.id !== 'string' || !it.img) return false;
   if (!RZ_FILES.every(function (k) { return /^https:\/\//.test(String(it.img[k] || '')); })) return false;
+  if (rzSeed(it.seed) === null) return false;
   var s = shops.byId[it.shopId];
   return !!(s && s.active);
 }
 
-// 題庫比對碼：能練的題目（ID、店家、分類、照片檔名、公開署名、公布備註）排序後算 FNV-1a，格式「題數-8 位 16 進位」。
-// admin 畫面比對「題組產生時」和「現在」的比對碼，不一樣就提示要更新（通過新題、下架、重調馬賽克、店家歇業、改署名都會變）
+// 題庫比對碼：能練的題目（ID、店家、分類、照片檔名、順序種子、公開署名、公布備註）排序後算 FNV-1a，格式「題數-8 位 16 進位」。
+// admin 畫面比對「題組產生時」和「現在」的比對碼，不一樣就提示要更新（通過新題、下架、重抽、用原圖重做、店家歇業、改署名都會變）
 function rzPracticeSig(list) {
   var rows = list.map(function (p) {
     return JSON.stringify([String(p.id), String(p.shopId), String(p.category || 'other'),
-      RZ_FILES.map(function (k) { return String((p.files || {})[k] || ''); }),
+      RZ_FILES.map(function (k) { return String((p.files || {})[k] || ''); }), rzSeedOf(p),
       rzPublicCredit(p.credit), String(p.revealNote || '')]);
   }).sort();
   var s = rows.join('\n'), h = 0x811c9dc5;
