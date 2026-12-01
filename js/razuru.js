@@ -1,46 +1,140 @@
-// ── puzzle.js ────────────────────────────────────────────────────────────────
-// Razuru 每日拉麵猜謎 遊戲頁（puzzle.html）：權限、讀題目、畫面、成績讀寫、GA4。2026-11-30 第五段新增。
+// ── razuru.js ────────────────────────────────────────────────────────────────
+// Razuru 每日拉麵猜謎：finder.html 裡的滿版面板（2026-12-01 第三段，由 puzzle.js 改來；puzzle.html 改成轉址頁）。
+// finder 點「今日精選」的卡片或開 finder.html?page=razuru 才載入（finder.html「Razuru」段：面板外殼、載入進度、返回鍵），
+// 載入後畫進面板裡的 #pzRoot。Firebase、登入狀態、功能權限、店家資料都用 finder 已經有的（js/auth.js 的 auth／db、
+// featureFlags、currentUserRole；finder 的 ALL_DATA＋NON_ACTIVE_DATA），不重新初始化、不重抓 data.json。
+// 元素 id 一律 pz 開頭、跟 finder 同名的 class 改成 pz- 開頭（樣式 css/razuru.css，全部限定在面板裡）。
 // 計算都在 js/puzzle-core.js（測試：ramen-finder-notes/tests/razuru-puzzle.test.js）。
 // 照片是 3×3 拼圖（2026-12-01 起取代馬賽克）：下方「3×3 拼圖板」Board 畫每一階、播動畫、一階一階載照片。
 // 規格：ramen-finder-notes/daily-puzzle-system.md §三、§四；欄位與 localStorage：puzzle-schema.md §一、§四
-// 讀：meta/featureFlags（dailyPuzzle.perm）、meta/puzzleSettings（上線日、分類文字）、puzzleDays/{今天}、data/data.json、
-//     users/{uid}（perm 不是 all 才讀）、puzzleResults/{uid}（登入時）；算連勝時可能多讀幾天的 puzzleDays（看那天有沒有題目）
+// 讀：meta/puzzleSettings（上線日、分類文字）、puzzleDays/{今天}、users/{uid}（finder 還不知道身分時才讀）、
+//     puzzleResults/{uid}（登入時）；算連勝時可能多讀幾天的 puzzleDays（看那天有沒有題目）
 // 寫：puzzleResults/{uid}（登入、正式題）；localStorage razuru_results_v1、razuru_play_v1、razuru_rules_seen_v1
 // GA4：puzzle_view、puzzle_play、puzzle_finish、puzzle_share、shop_page_open（source＝puzzle）、puzzle_login
-// 練習模式（puzzle.html?practice，幹部以上；2026-12-01）：不讀今天的題目、不存成績、不存進度、不送 GA。
+//     （打開面板的 razuru_open 在 finder.html 送）
+// 練習模式（finder.html?page=razuru&practice，幹部以上；2026-12-01）：不讀今天的題目、不存成績、不存進度、不送 GA。
 //   admin：讀題庫 puzzles（status＝approved）＋Storage 照片網址；也在這裡產生／清空幹部練習題組（寫 puzzlePractice/current）
-//   幹部（或 admin 開 ?practice=set）：讀幹部練習題組 puzzlePractice/current（照片網址產生時就放好了）
+//   幹部（或 admin 開 &practice=set）：讀幹部練習題組 puzzlePractice/current（照片網址產生時就放好了）
 
 (function () {
   'use strict';
 
-  // ── Firebase（設定同 puzzle-admin.html）──
-  firebase.initializeApp({
-    apiKey: "AIzaSyBdN0AYZMM2AU66QcH4BVNJHx1plwQBBYc",
-    authDomain: "taiwan-ramen-association.web.app",
-    projectId: "taiwan-ramen-association",
-    storageBucket: "taiwan-ramen-association.firebasestorage.app",
-    messagingSenderId: "66234065738",
-    appId: "1:66234065738:web:eb9fc4348a942da66ad7b3"
-  });
-  const auth = firebase.auth();
-  const db = firebase.firestore();
-  const provider = new firebase.auth.GoogleAuthProvider();
-
+  // auth、db（js/auth.js）是 finder 的全域變數，這裡直接用
   const $ = id => document.getElementById(id);
+  const ROOT = $('pzRoot');                              // finder.html 建的面板裡
+  const PANEL = (ROOT && ROOT.closest('.rz-panel')) || ROOT;
+  const SCROLLER = (ROOT && ROOT.closest('.rz-panel-inner')) || document.scrollingElement;
+  // 跟 finder.html 的載入畫面說進度（程式 30% → 題目 70% → 照片 100%）；ready＝第一個畫面好了（題目照片或訊息）
+  function hook(name, ...a) {
+    const h = window.RazuruHooks;
+    try { if (h && typeof h[name] === 'function') h[name](...a); } catch (e) { console.error('[razuru] hook', e); }
+  }
+
+  // ── 畫面（原本 puzzle.html 的內容；頁首「‹ Razuru 每日拉麵猜謎 玩法」在 finder.html 的面板外殼）──
+  ROOT.innerHTML = `
+  <main class="pz-main" id="pzMain">
+    <div class="pz-note" id="pzNotice" hidden></div>
+    <!-- 練習模式（&practice，幹部以上）：確認是幹部以上才顯示 -->
+    <div class="pz-note pz-practice" id="pzPracticeBar" hidden>
+      <span>🧪 練習模式：從題庫隨機抽題，不記成績、不送 GA。</span>
+      <button type="button" class="pz-sbtn" data-act="practice-next">換一題</button>
+    </div>
+    <!-- 幹部練習題組（admin 讀題庫時才顯示）：狀態＋更新／清空 -->
+    <div class="pz-note pz-practice pz-practice-set" id="pzPracticeSet" hidden>
+      <span id="pzPsStatus">幹部練習題組：讀取中…</span>
+      <button type="button" class="pz-sbtn" id="pzPsUpdate" data-act="practice-set-update">更新幹部題組</button>
+      <button type="button" class="pz-sbtn" id="pzPsClear" data-act="practice-set-clear">清空</button>
+    </div>
+    <!-- 讀取中、還沒開放、休息日、下架、還沒公布、讀取失敗 -->
+    <div class="pz-state" id="pzState"><p class="pz-sub">讀取中…</p></div>
+    <div id="pzGame" hidden>
+      <div class="pz-head">
+        <span class="pz-no" id="pzNo"></span>
+        <span class="pz-date" id="pzDate"></span>
+        <span class="pz-left" id="pzLeft"></span>
+      </div>
+      <div class="pz-slots" id="pzSlots"></div>
+      <!-- 3×3 拼圖板：9 塊、第 5 階的無縫正方形、完整照片、綠框都由下面的 Board 加進來 -->
+      <div class="pz-frame" id="pzFrame" data-stage="0">
+        <div class="pz-frame-msg loading">照片載入中…</div>
+        <div class="pz-frame-msg broken" id="pzImgRetry">照片載入失敗，點這裡重試</div>
+      </div>
+      <div class="pz-hints" id="pzHints"></div>
+      <ol class="pz-tries" id="pzTries"></ol>
+      <section class="pz-card pz-reveal" id="pzReveal" hidden>
+        <div class="pz-rv-title" id="pzRvTitle"></div>
+        <div class="pz-rv-name" id="pzRvName"></div>
+        <div class="pz-rv-town" id="pzRvTown"></div>
+        <div class="pz-note" id="pzRvNote" hidden></div>
+        <div class="pz-rv-credit" id="pzRvCredit" hidden></div>
+        <div class="pz-rv-links" id="pzRvLinks"></div>
+        <div class="pz-grid" id="pzRvGrid"></div>
+        <button type="button" class="pz-cta" id="pzRvShare">分享成績</button>
+        <div id="pzRvStats"></div>
+        <div class="pz-save" id="pzRvSave" hidden></div>
+        <div class="pz-next" id="pzRvNext"></div>
+      </section>
+    </div>
+  </main>
+  <!-- 下方搜尋列：只能從清單選店 -->
+  <div class="pz-bar" id="pzBar" hidden>
+    <div class="pz-bar-inner">
+      <ul class="pz-suggest" id="pzSuggest" hidden></ul>
+      <div class="pz-bar-row">
+        <input id="pzInput" class="pz-input" type="search" placeholder="輸入店名的任一段" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-label="輸入店名">
+        <button type="button" class="pz-btn" id="pzGuess" disabled>猜</button>
+        <button type="button" class="pz-btn pz-btn-ghost" id="pzSkip">跳過</button>
+      </div>
+      <div class="pz-bar-note">只能從清單選店，清單只有營業中的店</div>
+    </div>
+  </div>
+  <!-- 玩法說明：第一次來自動打開，之後按頁首「玩法」 -->
+  <div class="pz-modal" id="pzRules" hidden role="dialog" aria-modal="true" aria-labelledby="pzRulesTitle">
+    <div class="pz-modal-card">
+      <div class="pz-modal-head">
+        <b id="pzRulesTitle">怎麼玩</b>
+        <button type="button" class="pz-modal-x" id="pzRulesClose" aria-label="關閉">✕</button>
+      </div>
+      <p>每天一張拉麵店的照片，猜猜是哪一家！全台灣同一題，台灣時間 00:00 換題。</p>
+      <h4>6 次機會</h4>
+      <p>照片正中央切成 9 塊。猜錯或跳過一次，就多給一些：</p>
+      <ol>
+        <li>1 塊＋照片分類</li>
+        <li>4 塊</li>
+        <li>9 塊（打亂）</li>
+        <li>十字 5 塊回到原位（綠框）</li>
+        <li>9 塊全部回到原位＋縣市</li>
+        <li>完整照片＋鄉鎮市區、店名字數（完整店名含分店名，不算空白）</li>
+      </ol>
+      <h4>怎麼猜</h4>
+      <p>輸入店名的任一段，從清單選店，再按「猜」。清單只有營業中的店。跳過也算用掉一次。</p>
+      <h4>猜錯時的提示</h4>
+      <ul>
+        <li>🟦 同品牌，但不是這家分店</li>
+        <li>🟩 同一個鄉鎮市區</li>
+        <li>🟨 同縣市</li>
+        <li>🟧 不同縣市，直線 50 公里內</li>
+        <li>⬜ 超過 50 公里</li>
+      </ul>
+      <h4>成績</h4>
+      <p>連勝是連續猜中的天數；連續遊玩是每天至少猜一次或跳過一次就算。沒有題目的日子不影響。不登入也能玩，成績存在這台裝置；登入後存到帳號。</p>
+      <button type="button" class="pz-cta pz-modal-ok" id="pzRulesOk">開始猜</button>
+    </div>
+  </div>`;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const LS_RESULTS = 'razuru_results_v1';        // 訪客成績（格式同 puzzleResults）；會員寫入失敗時也先暫存這裡
   const LS_PLAY    = 'razuru_play_v1';           // 進行中這一題 { day, number, tries, done }
   const LS_RULES   = 'razuru_rules_seen_v1';     // 看過玩法說明（第一次來才自動打開）
-  const SS_LOGIN   = 'razuru_login_from_save';   // 從「登入即可保存」登入：redirect 回來也要送 puzzle_login
+  const SS_LOGIN   = 'razuru_login_from_save';   // 從「登入即可保存」登入：記按下去的時間，redirect 回來也要送 puzzle_login
 
-  // 練習模式（2026-12-01）：網址帶 ?practice、而且是幹部以上才進得去，其他人照常玩今天的題目。
-  // admin 讀題庫；幹部讀 admin 產生的幹部練習題組；admin 開 ?practice=set 也讀題組（看幹部看到的畫面）。
-  // 帶 ?practice 整頁都不送 GA（puzzle.html 開頭連 page_view 都不送），測試不算進數據
+  // 練習模式（2026-12-01）：網址帶 practice（finder.html?page=razuru&practice）、而且是幹部以上才進得去，其他人照常玩今天的題目。
+  // admin 讀題庫；幹部讀 admin 產生的幹部練習題組；admin 開 &practice=set 也讀題組（看幹部看到的畫面）。
+  // 帶 practice 整頁都不送 GA（finder.html 開頭連 page_view 都不送），測試不算進數據。
+  // 網址在載入這支程式時看：只有深連結（finder.html?page=razuru&practice；finder 不改網址）會帶，從首頁卡片打開不會
   const QS = (() => { try { return new URLSearchParams(location.search); } catch (e) { return null; } })();
-  const PRACTICE = !!QS && QS.has('practice');
+  const PRACTICE = !!QS && (QS.get('page') || '').trim() === 'razuru' && QS.has('practice');
   const PRACTICE_SET = PRACTICE && QS.get('practice') === 'set';
 
   // 權限等級：同 puzzle-admin.html（對齊 js/auth.js getRoleLevel）；featureFlags 缺 key 一律當 admin（同 firestore.rules flagLevel）
@@ -67,15 +161,19 @@
     if (typeof gtag === 'function') gtag('event', name, params || {});
   }
 
+  // 提示用 finder 的 #stampToast（面板開著時 finder.html 把它拉到面板上面）
   function toast(msg) {
-    const t = $('stampToast');
-    t.textContent = msg;
-    t.classList.add('show');
-    clearTimeout(t._t);
-    t._t = setTimeout(() => t.classList.remove('show'), 2200);
+    if (typeof showStampToast === 'function') showStampToast(msg);
   }
 
-  try { if (localStorage.getItem('darkMode') === '1') document.body.classList.add('dark'); } catch (e) { /* 照預設 */ }
+  // 重新整理：整頁重開並直接回到遊戲（finder.html?page=razuru；練習模式加 practice。
+  // 網址上其他深連結參數不帶：shop、q 等比 page 優先，帶著會跳去別的地方）
+  function reloadGame() {
+    const q = new URLSearchParams();
+    q.set('page', 'razuru');
+    if (PRACTICE) q.set('practice', PRACTICE_SET ? 'set' : '');
+    location.replace(location.pathname + '?' + q.toString());
+  }
 
   // ── 狀態 ──
   const S = {
@@ -93,6 +191,7 @@
     noStorage: false,    // 這台裝置不能存
     selected: null,      // 搜尋清單點選的店
     practice: false,     // 練習模式（確認是幹部以上才會變 true；2026-12-01）
+    newDay: false,       // 過了 00:00 要重讀今天的題目（queue 處理；2026-12-01 搬進 finder）
   };
   // 練習模式的題目：mode＝'bank'（admin 讀題庫）或 'set'（讀幹部練習題組），list＝能練習的題目，
   // order＝這一輪的順序（list 的索引），pos＝下一題在 order 的位置，round＝第幾輪
@@ -101,42 +200,48 @@
   // error＝讀不到的原因，busy＝更新或清空中，skipped＝上次更新時照片網址拿不到、沒放進去的題目 ID
   const PS = { set: null, error: '', busy: false, skipped: [] };
 
-  ga('puzzle_view');
-
-  // 一開始就同時讀（都不用登入）：權限設定、猜謎設定、店家資料
-  const pFlags = db.collection('meta').doc('featureFlags').get()
-    .then(s => (s.exists ? s.data() : {}))
-    .catch(e => { console.error('[razuru] featureFlags', e); return null; });
+  // 一開始就同時準備（都不用登入）：權限設定（finder 已經在讀 meta/featureFlags，js/auth.js 的 _ffReady）、
+  // 猜謎設定、店家資料（finder 的 ALL_DATA＋NON_ACTIVE_DATA；finder 讀不到店家資料時 20 秒後顯示讀取失敗）
+  const pFlags = Promise.resolve(typeof _ffReady !== 'undefined' ? _ffReady : null).catch(() => {})
+    .then(() => (typeof featureFlags === 'object' && featureFlags) || {});
   const pSettings = db.collection('meta').doc('puzzleSettings').get()
     .then(s => (s.exists ? s.data() : {}))
     .catch(e => { console.error('[razuru] puzzleSettings', e); return {}; });
-  const pShops = fetch('data/data.json')
-    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(rows => rzShopsFromData(rows, new Date()))
-    .catch(e => { console.error('[razuru] data.json', e); return null; });
+  const pShops = Promise.race([
+    new Promise(res => (typeof _onDataLoaded === 'function' ? _onDataLoaded(res) : res()))
+      .then(() => rzShopsFromData([].concat(ALL_DATA || [], NON_ACTIVE_DATA || []), new Date())),
+    new Promise(res => setTimeout(() => res(null), 20000)),
+  ]).catch(e => { console.error('[razuru] 店家資料', e); return null; });
 
   // ── 訊息畫面（讀取中、還沒開放、休息日、下架、還沒公布、讀取失敗）──
-  function showState(html) {
-    $('state').innerHTML = html;
-    $('state').hidden = false;
-    $('game').hidden = true;
-    $('bar').hidden = true;
-    document.body.classList.remove('pz-playing');
+  // 讀取中以外的訊息＝第一個畫面好了（finder.html 收起載入畫面）
+  function showState(html, loading) {
+    $('pzState').innerHTML = html;
+    $('pzState').hidden = false;
+    $('pzGame').hidden = true;
+    $('pzBar').hidden = true;
+    PANEL.classList.remove('pz-playing');
+    if (!loading) hook('ready');
   }
-  const RELOAD_BTN = '<button type="button" class="login-prompt-btn" data-act="reload">重新整理</button>';
+  const RELOAD_BTN = '<button type="button" class="pz-cta" data-act="reload">重新整理</button>';
   function showError(msg) {
     showState(`<div class="pz-state-icon">⚠️</div><p><b>${esc(msg || '讀取失敗')}</b></p>
       <p class="pz-sub">請確認網路連線後重新整理。</p>${RELOAD_BTN}`);
   }
   function showNotice(text) {
-    $('notice').textContent = text;
-    $('notice').hidden = false;
+    $('pzNotice').textContent = text;
+    $('pzNotice').hidden = false;
   }
 
   // 登入者的身分（users/{uid}.role）：同一個帳號讀過就記住（權限檢查和練習模式共用；2026-12-01 從 passGate 抽出來）
+  // finder 已經讀好這個帳號的身分（js/auth.js currentUserRole）就直接用，還沒讀好才自己讀
   let roleCache = null;
   async function readRole() {
     if (roleCache && roleCache.uid === S.user.uid) return roleCache.role;
+    if (typeof _memberRoleKnown !== 'undefined' && _memberRoleKnown && auth.currentUser && auth.currentUser.uid === S.user.uid
+        && typeof currentUserRole === 'string' && currentUserRole) {
+      return currentUserRole;
+    }
     const u = await db.collection('users').doc(S.user.uid).get();
     const role = (u.exists && u.data().role) || 'viewer';
     roleCache = { uid: S.user.uid, role };
@@ -163,7 +268,7 @@
     if (!S.user) {
       showState(`<div class="pz-state-icon">🍜</div><p><b>Razuru 每日拉麵猜謎還在準備中</b></p>
         <p class="pz-sub">已經有試玩資格的話，請先登入。</p>
-        <button type="button" class="login-prompt-btn" data-act="login">以 Google 帳號登入</button>`);
+        <button type="button" class="pz-cta" data-act="login">以 Google 帳號登入</button>`);
       return false;
     }
     let role = 'viewer';
@@ -182,7 +287,8 @@
     return true;
   }
 
-  // ── 流程：登入狀態一變就排一次。還沒過權限 → 檢查、載入今天的題目；已經在玩 → 登入的話把裝置成績存進帳號 ──
+  // ── 流程：登入狀態一變就排一次。還沒過權限 → 檢查、載入今天的題目；已經在玩 → 登入的話把裝置成績存進帳號；
+  //    過了 00:00 才打開面板（或按「載入新題目」）→ 重讀今天的題目（S.newDay） ──
   let busy = false, again = false;
   async function queue() {
     if (busy) { again = true; return; }
@@ -191,11 +297,12 @@
       do {
         again = false;
         if (!S.started) await run();
+        else if (S.newDay) { S.newDay = false; await reloadToday(); }
         else if (S.user && S.syncedUid !== S.user.uid) await onLogin();
       } while (again);
     } catch (e) {
       console.error('[razuru] 載入失敗', e);   // 意料外的錯誤：不要一直停在「讀取中…」
-      if ($('game').hidden) showError('載入失敗');
+      if ($('pzGame').hidden) showError('載入失敗');
     } finally {
       busy = false;
     }
@@ -213,8 +320,8 @@
   }
   async function onLogin() {
     if (S.practice) { S.syncedUid = S.user.uid; return; }   // 練習模式不碰成績
-    // 帶 ?practice、先照常玩了今天的題目（權限開放給所有人時）才登入幹部以上的帳號：重新載入，進練習模式
-    if (PRACTICE && (await myLevel()) >= ROLE_LEVEL.director) { location.reload(); return; }
+    // 帶 practice、先照常玩了今天的題目（權限開放給所有人時）才登入幹部以上的帳號：重新載入，進練習模式
+    if (PRACTICE && (await myLevel()) >= ROLE_LEVEL.director) { reloadGame(); return; }
     S.syncedUid = S.user.uid;
     const moved = await syncDevice();
     if (S.done && S.number) S.stats = await recordResult(S.number, S.tries.length, rzSolved(S.tries, S.answerId));
@@ -222,19 +329,22 @@
     if (moved) toast('✓ 成績已存到帳號');
   }
 
+  // 從「登入即可保存」登入才送 puzzle_login：按的時候記時間，10 分鐘內登入才算（隱私說明按「先不要」就清掉）
+  const fromSave = () => { const t = Number(ssGet(SS_LOGIN)); return t > 0 && Date.now() - t < 10 * 60 * 1000; };
   auth.onAuthStateChanged(user => {
     S.user = user;
-    if (user && ssGet(SS_LOGIN)) { ssDel(SS_LOGIN); ga('puzzle_login'); }
+    if (user && fromSave()) { ssDel(SS_LOGIN); ga('puzzle_login'); }
     queue();
   });
 
   // ── 今天的題目 ──
   async function loadToday() {
-    showState('<p class="pz-sub">讀取中…</p>');
+    showState('<p class="pz-sub">讀取中…</p>', true);
     const day = rzTwDay(new Date());   // 用手機時間；讀得到哪一題由 Firestore 規則決定（publishAt）
     let snap;
     try {
       snap = await db.collection('puzzleDays').doc(day).get();
+      hook('progress', 70);
     } catch (e) {
       // 文件存在但還沒到 publishAt＝手機時間比較快（休息日沒有文件，規則放行，不會走到這裡）
       if (e && e.code === 'permission-denied') {
@@ -249,23 +359,23 @@
     await settleStale(day);
     S.shownDay = day;
     if (!snap.exists) {
-      showState('<div class="pz-state-icon">😴</div><p><b>今天休息，明天見！</b></p><p class="pz-sub" id="stateNext"></p>');
-      startCountdown($('stateNext'));
+      showState('<div class="pz-state-icon">😴</div><p><b>今天休息，明天見！</b></p><p class="pz-sub" id="pzStateNext"></p>');
+      startCountdown($('pzStateNext'));
       return;
     }
     const d = snap.data();
     if (d.status !== 'live') {
       const no = Number.isInteger(d.number) && d.number > 0 ? '#' + d.number + ' ' : '';
       showState(`<div class="pz-state-icon">🙇</div><p><b>${esc(no)}本題已下架</b></p>
-        <p class="pz-sub">今天不補新題，明天見！</p><p class="pz-sub" id="stateNext"></p>`);
-      startCountdown($('stateNext'));
+        <p class="pz-sub">今天不補新題，明天見！</p><p class="pz-sub" id="pzStateNext"></p>`);
+      startCountdown($('pzStateNext'));
       return;
     }
     // 2026-12-01 改 3×3 拼圖以前產生的題目（s1～s4 馬賽克，沒有拼圖順序）：切換當天今天那題就是，隔天恢復。只影響試玩
     if (!d.tiles || !d.img || typeof d.img.t0 !== 'string') {
       showState(`<div class="pz-state-icon">🧩</div><p><b>今天的題目是舊版的</b></p>
-        <p class="pz-sub">遊戲改成 3×3 拼圖了，舊版的題目沒辦法玩，明天見！</p><p class="pz-sub" id="stateNext"></p>`);
-      startCountdown($('stateNext'));
+        <p class="pz-sub">遊戲改成 3×3 拼圖了，舊版的題目沒辦法玩，明天見！</p><p class="pz-sub" id="pzStateNext"></p>`);
+      startCountdown($('pzStateNext'));
       return;
     }
     const shops = await pShops;
@@ -284,6 +394,15 @@
       S.stats = await recordResult(S.number, S.tries.length, rzSolved(S.tries, S.answerId));
       renderReveal();
     }
+  }
+
+  // 過了 00:00（面板一直開著、或隔天才再打開）：不重開整個 finder，清掉上一題再重讀今天的題目，跟剛打開一樣
+  async function reloadToday() {
+    Object.assign(S, { day: null, number: null, tries: [], done: false, stats: null, saveFailed: false, selected: null });
+    clearBar();
+    $('pzNotice').hidden = true;
+    $('pzReveal').hidden = true;
+    await loadToday();
   }
 
   // 進行中的紀錄是之前的：有猜過、沒結束的正式題記成沒猜中（連勝歸零、連續遊玩照算），提示一行
@@ -337,7 +456,7 @@
     Board.reset(q.img, q.seed);   // 練習換題：清掉上一題的拼圖，從第 1 階重載
   }
 
-  // ── 練習模式（puzzle.html?practice，幹部以上；2026-12-01）──
+  // ── 練習模式（finder.html?page=razuru&practice，幹部以上；2026-12-01）──
   // admin（mode＝'bank'）：從題庫抽題：已通過、照片齊全、店家營業中（同排程函式）；照片網址用 Storage SDK 取得，只有這時才載入。
   //   題庫只有 admin 讀：題庫文件有出題者帳號、匿名者本名、人物照同意紀錄，規則只給 admin 和出題者讀（daily-puzzle-system.md §四）
   // 幹部（mode＝'set'）：從 admin 產生的幹部練習題組抽題（只有遊戲要用的欄位、照片網址已經放好；題組產生後才歇業的店跳過）
@@ -347,13 +466,14 @@
     S.practice = true;
     S.syncedUid = S.user ? S.user.uid : null;   // 練習模式不碰成績，之後登入登出都不用併成績
     P.mode = mode;
-    $('practiceBar').hidden = false;
-    showState('<p class="pz-sub">讀取練習題目中…</p>');
+    $('pzPracticeBar').hidden = false;
+    showState('<p class="pz-sub">讀取練習題目中…</p>', true);
     const shops = await pShops;
     if (!shops) { showError('店家資料載入失敗'); return; }
     S.shops = shops;
     try {
       P.list = mode === 'bank' ? await loadBank(shops) : await loadSet(shops);
+      hook('progress', 70);
     } catch (e) {
       console.error('[razuru] 練習題目', e);
       showError(mode === 'bank' ? '題庫讀取失敗' : '幹部練習題組讀取失敗');
@@ -393,15 +513,12 @@
       } catch (e) {
         console.error('[razuru] 練習題讀取失敗', p.id, e);
         showState(`<div class="pz-state-icon">⚠️</div><p><b>這題讀取失敗</b></p><p class="pz-sub">${esc((e && e.message) || e)}</p>
-          <button type="button" class="login-prompt-btn" data-act="practice-next">換一題</button>`);
+          <button type="button" class="pz-cta" data-act="practice-next">換一題</button>`);
         return;
       }
-      disarmSkip();
-      input.value = '';
-      sug.hidden = true;
-      guessBtn.disabled = true;
+      clearBar();
       showGame();
-      window.scrollTo({ top: 0 });
+      SCROLLER.scrollTo({ top: 0 });
     } finally {
       P.loading = false;
     }
@@ -439,7 +556,7 @@
   // 「清空」＝寫成 0 題，幹部就不能練（上線後想關掉用這個）。只寫 puzzlePractice/current，規則只准 admin 寫
   const SET_DOC = () => db.collection('puzzlePractice').doc('current');
   async function loadSetStatus() {
-    $('practiceSet').hidden = false;
+    $('pzPracticeSet').hidden = false;
     try {
       const snap = await SET_DOC().get();
       const d = snap.exists ? snap.data() : null;
@@ -469,8 +586,8 @@
         (PS.set.sig === rzPracticeSig(P.list) ? '，跟題庫一致。' : `，題庫有變動（現在能練 ${P.list.length} 題），要更新。`);
     }
     if (!progress && PS.skipped.length) t += `（照片網址拿不到、沒放進去：${PS.skipped.join('、')}）`;
-    $('psStatus').textContent = t;
-    $('psUpdate').disabled = $('psClear').disabled = PS.busy;
+    $('pzPsStatus').textContent = t;
+    $('pzPsUpdate').disabled = $('pzPsClear').disabled = PS.busy;
   }
   async function writeSet(doc) {
     await SET_DOC().set(Object.assign({}, doc, { updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
@@ -518,14 +635,14 @@
   function disarmClear() {
     clearTimeout(clearTimer);
     clearTimer = null;
-    $('psClear').textContent = '清空';
-    $('psClear').classList.remove('armed');
+    $('pzPsClear').textContent = '清空';
+    $('pzPsClear').classList.remove('armed');
   }
   async function clearSet() {
     if (PS.busy) return;
     if (!clearTimer) {
-      $('psClear').textContent = '確定清空？';
-      $('psClear').classList.add('armed');
+      $('pzPsClear').textContent = '確定清空？';
+      $('pzPsClear').classList.add('armed');
       clearTimer = setTimeout(disarmClear, 3000);
       return;
     }
@@ -547,8 +664,8 @@
 
   // ── 畫面 ──
   function showGame() {
-    $('state').hidden = true;
-    $('game').hidden = false;
+    $('pzState').hidden = true;
+    $('pzGame').hidden = false;
     if (S.practice) {
       $('pzNo').textContent = '練習';
       $('pzDate').textContent = (P.round > 1 ? `第 ${P.round} 輪・` : '') + `${P.pos}／${P.list.length}・不記成績`;
@@ -581,13 +698,13 @@
 
     Board.show(stage);   // 結束後是完整照片
 
-    const chips = [`<span class="tag">分類：${esc(categoryLabel(S.category))}</span>`];
-    if (stage >= 5 && S.hints.city) chips.push(`<span class="tag">縣市：${esc(S.hints.city)}</span>`);
+    const chips = [`<span class="pz-tag">分類：${esc(categoryLabel(S.category))}</span>`];
+    if (stage >= 5 && S.hints.city) chips.push(`<span class="pz-tag">縣市：${esc(S.hints.city)}</span>`);
     if (stage >= 6) {
-      if (S.hints.district) chips.push(`<span class="tag">鄉鎮市區：${esc(S.hints.district)}</span>`);
-      if (S.hints.nameLength) chips.push(`<span class="tag">店名 ${S.hints.nameLength} 個字</span>`);
+      if (S.hints.district) chips.push(`<span class="pz-tag">鄉鎮市區：${esc(S.hints.district)}</span>`);
+      if (S.hints.nameLength) chips.push(`<span class="pz-tag">店名 ${S.hints.nameLength} 個字</span>`);
     }
-    if (!S.done && NEXT_HINT[stage]) chips.push(`<span class="tag tag-gray">猜錯會給：${NEXT_HINT[stage]}</span>`);
+    if (!S.done && NEXT_HINT[stage]) chips.push(`<span class="pz-tag pz-tag-gray">猜錯會給：${NEXT_HINT[stage]}</span>`);
     $('pzHints').innerHTML = chips.join('');
 
     $('pzTries').innerHTML = S.tries.map((id, i) => {
@@ -599,10 +716,10 @@
         + `<span class="pz-try-clue">${esc(c.text)}</span></li>`;
     }).join('');
 
-    $('bar').hidden = S.done;
-    document.body.classList.toggle('pz-playing', !S.done);
+    $('pzBar').hidden = S.done;
+    PANEL.classList.toggle('pz-playing', !S.done);
     if (S.done) renderReveal();
-    else $('reveal').hidden = true;
+    else $('pzReveal').hidden = true;
   }
 
   // ── 3×3 拼圖板（2026-12-01 起取代馬賽克；原型 D:\#Claude\mockups\razuru-tiles\proto，August 定綠框、動畫照原型）──
@@ -925,6 +1042,7 @@
         if (g === gen) {
           frame.dataset.busy = '0';
           if (relayout) { relayout = false; if (measure() && cur) render(cur); }
+          hook('ready');   // 照片放上去了（或顯示載入失敗）：finder 收起載入畫面
         }
       }
     }
@@ -958,20 +1076,20 @@
       frame.classList.remove('broken');
       pump();
     }
+    // 版面寬度變了就重畫：視窗縮放、面板關著時轉了手機（面板關著時寬度是 0，不算；重新打開時叫一次）
+    function fit() {
+      const w = frame.parentElement.clientWidth;
+      if (!deal || !w || w === measuredW) return;   // 寬度沒變（手機鍵盤打開只改高度）不重畫
+      if (running === gen) { relayout = true; return; }   // 動畫跑完再重畫
+      if (measure() && cur) render(cur);
+    }
     let rt = null;
-    window.addEventListener('resize', () => {
-      clearTimeout(rt);
-      rt = setTimeout(() => {
-        if (!deal || frame.parentElement.clientWidth === measuredW) return;   // 寬度沒變（手機鍵盤打開只改高度）不重畫
-        if (running === gen) { relayout = true; return; }                       // 動畫跑完再重畫
-        if (measure() && cur) render(cur);
-      }, 150);
-    });
-    return { reset, show, retry };
+    window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(fit, 150); });
+    return { reset, show, retry, fit };
   })();
   $('pzImgRetry').addEventListener('click', () => {
-    if (!S.practice) { location.reload(); return; }   // 每日題：進度存在這台裝置，重新整理不會不見
-    Board.retry();                                    // 練習：重新整理會重新洗牌，只重載照片
+    if (!S.practice) { reloadGame(); return; }   // 每日題：進度存在這台裝置，重新整理不會不見
+    Board.retry();                               // 練習：重新整理會重新洗牌，只重載照片
   });
 
   // ── 下方搜尋列：只能從清單選店 ──
@@ -1004,8 +1122,9 @@
       if (S.selected) { submitTry(S.selected.id); return; }
       const first = shown.find(s => !S.tries.includes(s.id));
       if (first) pick(first);
-    } else if (e.key === 'Escape') {
+    } else if (e.key === 'Escape' && !sug.hidden) {
       sug.hidden = true;
+      e.stopPropagation();   // 只收清單，不要連面板一起關（finder.html 的 Escape 會關面板）
     }
   });
   sug.addEventListener('click', e => {
@@ -1023,6 +1142,13 @@
     skipTimer = null;
     skipBtn.textContent = '跳過';
     skipBtn.classList.remove('armed');
+  }
+  // 換題時把搜尋列清乾淨（練習換題、過了 00:00 重讀）
+  function clearBar() {
+    disarmSkip();
+    input.value = '';
+    sug.hidden = true;
+    guessBtn.disabled = true;
   }
   skipBtn.addEventListener('click', () => {
     if (!skipTimer) {
@@ -1052,13 +1178,13 @@
     if (S.done) { finish(); return; }
     const c = RZ_CLUES[rzMarks([id], S.shops.byId, S.answer)[0]];
     toast(c.emoji + ' ' + c.text);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    SCROLLER.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function finish() {
     const solved = rzSolved(S.tries, S.answerId);
     ga('puzzle_finish', { puzzle_number: gaNo(), result: solved ? String(S.tries.length) : 'X', category: S.category });
-    $('reveal').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('pzReveal').scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (S.number) {
       S.stats = await recordResult(S.number, S.tries.length, solved);
       renderReveal();
@@ -1069,14 +1195,14 @@
   function renderReveal() {
     const a = S.answer;
     const solved = rzSolved(S.tries, S.answerId);
-    $('reveal').hidden = false;
-    $('rvTitle').textContent = solved ? `🎉 猜中了！${S.tries.length}/${RZ_MAX_TRIES}` : '這次沒猜中，答案是';
-    $('rvName').textContent = a.name;
-    $('rvTown').textContent = a.city + a.town;
-    $('rvNote').textContent = S.revealNote;
-    $('rvNote').hidden = !S.revealNote;
+    $('pzReveal').hidden = false;
+    $('pzRvTitle').textContent = solved ? `🎉 猜中了！${S.tries.length}/${RZ_MAX_TRIES}` : '這次沒猜中，答案是';
+    $('pzRvName').textContent = a.name;
+    $('pzRvTown').textContent = a.city + a.town;
+    $('pzRvNote').textContent = S.revealNote;
+    $('pzRvNote').hidden = !S.revealNote;
 
-    const credit = $('rvCredit');
+    const credit = $('pzRvCredit');
     credit.textContent = '';
     if (S.credit) {
       credit.append('📷 照片：');
@@ -1093,27 +1219,27 @@
     }
     credit.hidden = !S.credit;
 
-    const links = [`<a class="link-btn link-shop" href="shop.html?id=${encodeURIComponent(a.id)}" target="_blank" rel="noopener">🍜 店家介紹</a>`];
+    const links = [`<a class="pz-lbtn pz-lbtn-shop" href="shop.html?id=${encodeURIComponent(a.id)}" target="_blank" rel="noopener">🍜 店家介紹</a>`];
     if (/^https:\/\/(www\.)?instagram\.com\/[^\s"'<>]+$/.test(a.ig)) {
-      links.push(`<a class="link-btn link-ig" href="${esc(a.ig)}" target="_blank" rel="noopener">Instagram</a>`);
+      links.push(`<a class="pz-lbtn pz-lbtn-ig" href="${esc(a.ig)}" target="_blank" rel="noopener">Instagram</a>`);
     }
-    $('rvLinks').innerHTML = links.join('');
-    $('rvGrid').textContent = rzMarks(S.tries, S.shops.byId, a).map(k => RZ_CLUES[k].emoji).join('');
+    $('pzRvLinks').innerHTML = links.join('');
+    $('pzRvGrid').textContent = rzMarks(S.tries, S.shops.byId, a).map(k => RZ_CLUES[k].emoji).join('');
     renderStats();
     renderSave();
     if (S.practice) {   // 練習：沒有倒數，換成「下一題」
       clearInterval(tick);
-      $('rvNext').innerHTML = '<button type="button" class="login-prompt-btn" data-act="practice-next">下一題</button>';
+      $('pzRvNext').innerHTML = '<button type="button" class="pz-cta" data-act="practice-next">下一題</button>';
     } else {
-      startCountdown($('rvNext'));
+      startCountdown($('pzRvNext'));
     }
   }
-  $('rvLinks').addEventListener('click', e => {
-    if (e.target.closest('.link-shop')) ga('shop_page_open', { shop_id: S.answer.id, shop_name: S.answer.name, source: 'puzzle' });
+  $('pzRvLinks').addEventListener('click', e => {
+    if (e.target.closest('.pz-lbtn-shop')) ga('shop_page_open', { shop_id: S.answer.id, shop_name: S.answer.name, source: 'puzzle' });
   });
 
   function renderStats() {
-    const box = $('rvStats');
+    const box = $('pzRvStats');
     if (S.practice) { box.innerHTML = '<p class="pz-stats-note">練習模式不記成績、不送 GA。</p>'; return; }
     if (!S.number) { box.innerHTML = '<p class="pz-stats-note">試玩期間不記成績、不算連勝。</p>'; return; }
     const s = S.stats;
@@ -1125,7 +1251,7 @@
 
   // 沒登入：成績下方灰色小字＋「登入即可保存」按鈕（規格 §三「登入與成績」）
   function renderSave() {
-    const box = $('rvSave');
+    const box = $('pzRvSave');
     if (!S.number) { box.hidden = true; return; }
     if (S.user) {
       box.textContent = S.saveFailed ? '成績暫時存在這台裝置，下次打開這頁會再存到帳號。' : '';
@@ -1138,7 +1264,7 @@
   }
 
   // ── 分享：手機（觸控螢幕）用系統分享選單，電腦複製到剪貼簿（規格 §三「分享」）──
-  $('rvShare').addEventListener('click', async () => {
+  $('pzRvShare').addEventListener('click', async () => {
     const text = rzShareText(S.number, rzMarks(S.tries, S.shops.byId, S.answer), rzSolved(S.tries, S.answerId), S.practice ? '練習' : '');
     if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
       try {
@@ -1186,7 +1312,7 @@
       if (!el.isConnected) { clearInterval(tick); return; }
       if (rzTwDay(new Date()) !== S.shownDay) {
         clearInterval(tick);
-        el.innerHTML = '新題目已經公布！<button type="button" class="sp-share-btn" data-act="reload">載入新題目</button>';
+        el.innerHTML = '新題目已經公布！<button type="button" class="pz-sbtn" data-act="newday">載入新題目</button>';
         return;
       }
       const sec = Math.ceil(rzMsToNextDay(new Date()) / 1000);
@@ -1197,21 +1323,21 @@
     tick = setInterval(update, 1000);
   }
 
-  // ── 玩法說明 ──
-  function openRules() { $('rules').hidden = false; lsSet(LS_RULES, 1); }
-  function closeRules() { $('rules').hidden = true; }
-  $('rulesBtn').addEventListener('click', openRules);
-  $('rulesClose').addEventListener('click', closeRules);
-  $('rulesOk').addEventListener('click', closeRules);
-  $('rules').addEventListener('click', e => { if (e.target === $('rules')) closeRules(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('rules').hidden) closeRules(); });
+  // ── 玩法說明（頁首的「玩法」按鈕在 finder.html 的面板外殼；Escape 由 finder.html 叫 Razuru.escape()）──
+  function openRules() { $('pzRules').hidden = false; lsSet(LS_RULES, 1); }
+  function closeRules() { $('pzRules').hidden = true; }
+  $('pzRulesBtn').addEventListener('click', openRules);
+  $('pzRulesClose').addEventListener('click', closeRules);
+  $('pzRulesOk').addEventListener('click', closeRules);
+  $('pzRules').addEventListener('click', e => { if (e.target === $('pzRules')) closeRules(); });
 
-  // 頁面上用 data-act 的按鈕；點搜尋列以外的地方收起清單
+  // 面板裡用 data-act 的按鈕（只看面板裡的，finder 其他地方的不管）；點搜尋列以外的地方收起清單
   document.addEventListener('click', e => {
-    if (!e.target.closest('#bar')) sug.hidden = true;
+    if (!e.target.closest('#pzBar')) sug.hidden = true;
     const b = e.target.closest('[data-act]');
-    if (!b) return;
-    if (b.dataset.act === 'reload') location.reload();
+    if (!b || !ROOT.contains(b)) return;
+    if (b.dataset.act === 'reload') reloadGame();
+    else if (b.dataset.act === 'newday') { S.newDay = true; queue(); }
     else if (b.dataset.act === 'login') signIn(false);
     else if (b.dataset.act === 'save-login') signIn(true);
     else if (b.dataset.act === 'practice-next') nextPractice();
@@ -1219,23 +1345,13 @@
     else if (b.dataset.act === 'practice-set-clear') clearSet();
   });
 
-  // ── 登入（同 shop.html：直接跳 Google；加到主畫面的 App 用 redirect；popup 被擋改 redirect）──
+  // ── 登入：用 finder 原本的流程（先開隱私說明 #privacyModal，按「以 Google 帳號登入」才登入；js/auth.js）──
   function signIn(fromSave) {
-    if (fromSave) ssSet(SS_LOGIN, '1');
-    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-    if (standalone) { auth.signInWithRedirect(provider); return; }
-    auth.signInWithPopup(provider).catch(err => {
-      if (err.code === 'auth/popup-blocked') { auth.signInWithRedirect(provider); return; }
-      ssDel(SS_LOGIN);
-      if (err.code !== 'auth/popup-closed-by-user' && err.code !== 'auth/cancelled-popup-request') {
-        console.error('[razuru] 登入失敗', err);
-        toast('登入失敗，請再試一次');
-      }
-    });
+    if (fromSave) ssSet(SS_LOGIN, String(Date.now()));
+    if (typeof openPrivacyModal === 'function') openPrivacyModal();
   }
-  auth.getRedirectResult().catch(err => {
-    if (err.code && err.code !== 'auth/no-auth-event') console.error('[razuru] redirect 登入失敗', err);
-  });
+  const skipLogin = $('privacySkipBtn');
+  if (skipLogin) skipLogin.addEventListener('click', () => ssDel(SS_LOGIN));
 
   // ── 成績 ──
   // 那天有沒有題目（休息日、已下架＝沒有）：算連勝用，讀過就記住
@@ -1310,14 +1426,39 @@
     }
   }
 
-  // ── 手機鍵盤打開時，把下方搜尋列推到鍵盤上面（iPhone 的 fixed 不會跟著縮；Android 靠 viewport 的 interactive-widget）──
+  // ── 手機鍵盤打開時，把下方搜尋列推到鍵盤上面（鍵盤只縮 visual viewport 時 fixed 不會跟著縮：iPhone，
+  //    還有 finder 的 viewport 沒設 interactive-widget 的 Android）──
   if (window.visualViewport) {
     const vv = window.visualViewport;
     const fit = () => {
       const gap = window.innerHeight - vv.height - vv.offsetTop;
-      $('bar').style.transform = gap > 1 ? `translateY(${-gap}px)` : '';
+      $('pzBar').style.transform = gap > 1 ? `translateY(${-gap}px)` : '';
     };
     vv.addEventListener('resize', fit);
     vv.addEventListener('scroll', fit);
   }
+
+  // ── finder.html 叫的（面板外殼、載入、返回鍵在 finder.html「Razuru」段）──
+  window.Razuru = {
+    // 每次打開面板：送 puzzle_view（原本是 puzzle.html 每次打開送）；面板關著時轉了手機要重排；
+    // 過了 00:00 才再打開就重讀今天的題目（練習模式不用）
+    open() {
+      ga('puzzle_view');
+      Board.fit();
+      if (S.started && !S.practice && S.shownDay && rzTwDay(new Date()) !== S.shownDay) { S.newDay = true; queue(); }
+    },
+    // 關面板：收起玩法說明、搜尋清單、鍵盤
+    close() {
+      closeRules();
+      sug.hidden = true;
+      if (document.activeElement === input) input.blur();
+      $('pzBar').style.transform = '';
+    },
+    // Escape：玩法說明開著就只關說明（回傳 true＝處理掉了，finder 不關面板）
+    escape() {
+      if ($('pzRules').hidden) return false;
+      closeRules();
+      return true;
+    },
+  };
 })();

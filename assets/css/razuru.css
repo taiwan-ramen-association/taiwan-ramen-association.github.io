@@ -1,0 +1,234 @@
+/* ── razuru.css ────────────────────────────────────────────────────────────────
+   Razuru 每日拉麵猜謎（finder.html 的滿版面板）的遊戲樣式。2026-12-01 第三段：由 puzzle.html 的 <style> 搬出來。
+   點了才載（finder.html「Razuru」段）；面板外殼（.rz-panel、頁首、載入畫面、--bg 底色）的樣式在 finder.html，打開前就要有。
+   全部限定在 .rz-panel 裡。跟 finder 同名的 class 已改名：tag→pz-tag、note-box→pz-note、login-prompt-btn→pz-cta、
+   sp-share-btn→pz-sbtn、link-btn→pz-lbtn、sp-card→pz-card（js/razuru.js 的畫面也一起改了）。
+   配色用 finder 的變數（--red、--ink、--white…），數值同 puzzle.html。 */
+
+.rz-panel { --pz-bar-h: 92px; }
+.rz-panel [hidden] { display: none !important; }
+
+/* ── 主要區塊 ── */
+.rz-panel .pz-main { max-width: 600px; margin: 0 auto; padding: 14px 14px 40px; }
+.rz-panel.pz-playing .pz-main { padding-bottom: calc(var(--pz-bar-h) + 24px + env(safe-area-inset-bottom, 0px)); }
+
+.rz-panel .pz-card {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.rz-panel .pz-tag {
+  font-size: 11px; padding: 2px 8px; border-radius: 10px;
+  background: var(--red-light); color: var(--red-dark); font-weight: 500;
+}
+.rz-panel .pz-tag-gray { background: #f0ece6; color: var(--stone); }
+body.dark .rz-panel .pz-tag-gray { background: #28221c; }
+.rz-panel .pz-note {
+  background: #fffae8; border-left: 3px solid #f0c84a;
+  border-radius: 0 6px 6px 0; padding: 7px 10px;
+  font-size: 12px; color: #6b5500; line-height: 1.5; margin-bottom: 10px;
+}
+body.dark .rz-panel .pz-note { background: #1e1a08; border-left-color: #806820; color: #c8a850; }
+.rz-panel .pz-lbtn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 11px; border-radius: 8px; font-size: 12px;
+  font-family: 'Noto Sans TC', sans-serif;
+  text-decoration: none; font-weight: 500; transition: opacity 0.15s;
+}
+.rz-panel .pz-lbtn:active { opacity: 0.7; }
+.rz-panel .pz-lbtn-shop { background: var(--red-light); color: var(--red-dark); }
+.rz-panel .pz-lbtn-ig { background: #fcedf5; color: #c2366a; }
+body.dark .rz-panel .pz-lbtn-shop { color: var(--red); }
+body.dark .rz-panel .pz-lbtn-ig { background: #2a1020; color: #e06090; }
+.rz-panel .pz-cta {
+  padding: 10px 24px; background: var(--red); color: #fff;
+  border: none; border-radius: 20px; font-size: 13px; font-weight: 600;
+  cursor: pointer; font-family: inherit; transition: opacity 0.15s;
+}
+.rz-panel .pz-cta:hover { opacity: 0.85; }
+/* 小按鈕（原 puzzle.html 頁首的 sp-share-btn；頁首的「玩法」在 finder.html 的面板外殼，樣式也在那邊） */
+.rz-panel .pz-sbtn {
+  flex-shrink: 0;
+  border: 1px solid var(--line); background: none; border-radius: 8px;
+  padding: 4px 10px; font-size: 12px; color: var(--stone); cursor: pointer;
+  font-family: inherit; transition: color 0.15s, border-color 0.15s;
+  white-space: nowrap;
+}
+.rz-panel .pz-sbtn:hover { color: var(--red); border-color: var(--red); }
+
+/* ── 訊息（讀取中、還沒開放、休息日、下架、還沒公布、讀取失敗）── */
+.rz-panel .pz-state {
+  text-align: center; padding: 48px 20px;
+  color: var(--stone); font-size: 14px; line-height: 1.7;
+}
+.rz-panel .pz-state b { color: var(--ink); font-size: 16px; }
+.rz-panel .pz-state-icon { font-size: 40px; margin-bottom: 8px; }
+.rz-panel .pz-state .pz-cta { margin-top: 16px; }
+.rz-panel .pz-sub { font-size: 13px; color: var(--stone); }
+
+/* ── 題目 ── */
+.rz-panel .pz-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.rz-panel .pz-no {
+  font-family: 'Noto Serif TC', serif;
+  font-size: 22px; font-weight: 900; color: var(--ink); line-height: 1.2;
+}
+.rz-panel .pz-date { font-size: 13px; color: var(--stone); }
+.rz-panel .pz-left { margin-left: auto; font-size: 12px; color: var(--stone); white-space: nowrap; }
+.rz-panel .pz-slots { display: flex; gap: 6px; margin-bottom: 10px; }
+.rz-panel .pz-slot {
+  flex: 1; height: 30px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--white);
+  display: flex; align-items: center; justify-content: center; font-size: 16px;
+}
+.rz-panel .pz-slot.now { border-color: var(--red); }
+/* ── 3×3 拼圖板（js/razuru.js 的 Board 畫，框的寬高也由它設：F×F，第 6 階照片的比例）──
+   每塊是 F×F 的 div，用 transform 縮放、移動；灰色空位不畫。
+   isolation：框裡的 z-index（塊 10～48、綠框 50、訊息 60）關在框裡，捲到面板頁首（z-index 100）底下時不會蓋過頁首 */
+.rz-panel .pz-frame { position: relative; isolation: isolate; width: 340px; height: 340px; margin: 0 auto; }
+.rz-panel .pz-frame.clip { overflow: hidden; border-radius: 14px; }
+.rz-panel .pz-pc {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0;
+  background-size: 100% 100%; background-repeat: no-repeat;
+  backface-visibility: hidden; pointer-events: none; opacity: 0;
+}
+.rz-panel .pz-sq { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden; pointer-events: none; z-index: 5; }
+.rz-panel .pz-full {
+  position: absolute; left: 0; top: 0; display: block; max-width: none; border-radius: 14px;
+  transform-origin: 0 0; opacity: 0; visibility: hidden; pointer-events: none; z-index: 6;
+}
+.rz-panel .pz-a11y { position: absolute; inset: 0; pointer-events: none; }   /* 讀螢幕軟體用的描述（Board 設 aria-label） */
+/* 第 4 階歸位的綠框（August 2026-12-01 定綠框，不用角落打勾） */
+.rz-panel .pz-mk {
+  position: absolute; pointer-events: none; z-index: 50; opacity: 0; transform: scale(.8);
+  border: 3px solid #16a34a; box-shadow: inset 0 0 0 1px rgba(255,255,255,.75), 0 0 8px rgba(22,163,74,.5);
+  transition: opacity .25s, transform .25s cubic-bezier(.3,1.6,.5,1);
+}
+.rz-panel .pz-mk.on { opacity: 1; transform: none; }
+.rz-panel .pz-frame-msg {
+  position: absolute; inset: 0; display: none; z-index: 60;
+  align-items: center; justify-content: center; text-align: center;
+  background: #1a1209; border-radius: 14px;
+  color: #d8cfc2; font-size: 13px; padding: 20px; cursor: pointer;
+}
+.rz-panel .pz-frame.loading .pz-frame-msg.loading,
+.rz-panel .pz-frame.broken .pz-frame-msg.broken { display: flex; }
+/* 已經有照片在框裡（換到下一階時還沒載好）：只蓋半透明，看得到原本的 */
+.rz-panel .pz-frame:not([data-stage="0"]) .pz-frame-msg { background: rgba(26,18,9,.72); }
+.rz-panel .pz-hints { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.rz-panel .pz-hints .pz-tag { font-size: 12px; padding: 3px 10px; }
+.rz-panel .pz-tries { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.rz-panel .pz-try {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--white); border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px 10px; font-size: 13px;
+}
+.rz-panel .pz-try.hit { border-color: var(--open-txt); }
+.rz-panel .pz-try-emoji { font-size: 16px; flex-shrink: 0; }
+.rz-panel .pz-try-name { flex: 1; min-width: 0; }
+.rz-panel .pz-try-name small { margin-left: 6px; font-size: 11px; color: var(--stone); }
+.rz-panel .pz-try-clue { font-size: 11px; color: var(--stone); text-align: right; }
+
+/* ── 公布答案 ── */
+/* scroll-margin：猜完捲到公布卡時，不要被面板頁首（sticky）蓋住 */
+.rz-panel .pz-reveal { padding: 16px; scroll-margin-top: 64px; }
+.rz-panel .pz-rv-title { font-size: 15px; font-weight: 700; margin-bottom: 8px; }
+.rz-panel .pz-rv-name {
+  font-family: 'Noto Serif TC', serif;
+  font-size: 22px; font-weight: 900; color: var(--ink); line-height: 1.3;
+}
+.rz-panel .pz-rv-town { font-size: 13px; color: var(--stone); margin: 2px 0 10px; }
+.rz-panel .pz-rv-credit { font-size: 12px; color: var(--stone); margin-bottom: 10px; }
+.rz-panel .pz-rv-credit a { color: var(--red); }
+.rz-panel .pz-rv-links { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+.rz-panel .pz-grid { font-size: 22px; letter-spacing: 2px; margin-bottom: 10px; }
+.rz-panel .pz-stats {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  text-align: center; margin: 16px 0 4px;
+}
+.rz-panel .pz-stat b { display: block; font-family: 'Noto Serif TC', serif; font-size: 20px; font-weight: 900; }
+.rz-panel .pz-stat span { font-size: 11px; color: var(--stone); }
+.rz-panel .pz-stats-note { font-size: 12px; color: var(--stone); margin-top: 14px; }
+.rz-panel .pz-save { font-size: 12px; color: var(--stone); margin-top: 8px; line-height: 1.6; }
+.rz-panel .pz-link-btn {
+  background: none; border: none; padding: 0; font: inherit;
+  color: var(--red); font-weight: 600; text-decoration: underline; cursor: pointer;
+}
+.rz-panel .pz-next {
+  font-size: 12px; color: var(--stone); margin-top: 16px; padding-top: 12px;
+  border-top: 1px solid var(--line); text-align: center;
+}
+.rz-panel .pz-next .pz-sbtn { margin-left: 6px; }
+
+/* ── 練習模式（&practice，幹部以上；2026-12-01）── */
+.rz-panel .pz-practice { display: flex; align-items: center; gap: 8px; }
+.rz-panel .pz-practice span { flex: 1; }
+.rz-panel .pz-practice-set { flex-wrap: wrap; }
+.rz-panel .pz-practice-set span { flex-basis: 100%; }   /* 狀態一行、按鈕在下一行 */
+.rz-panel .pz-practice-set .pz-sbtn.armed { border-color: var(--red); color: var(--red); }
+.rz-panel .pz-practice-set .pz-sbtn:disabled { opacity: 0.5; cursor: default; }
+
+/* ── 下方搜尋列（手機優先，固定在畫面下方）──
+   寬度跟面板一樣最多 600px、置中（桌機上不會橫跨面板外面的半透明底）；鍵盤打開時 js/razuru.js 用 transform 往上推 */
+.rz-panel .pz-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 200;
+  max-width: 600px; margin: 0 auto;
+  background: var(--white); border-top: 1px solid var(--line);
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.rz-panel .pz-bar-inner { max-width: 600px; margin: 0 auto; position: relative; }
+.rz-panel .pz-bar-row { display: flex; gap: 6px; }
+.rz-panel .pz-input {
+  flex: 1; min-width: 0;
+  font-size: 16px;   /* 小於 16px 的話 iPhone 一點就放大 */
+  padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--paper); color: var(--ink); font-family: inherit;
+}
+.rz-panel .pz-input:focus { outline: none; border-color: var(--red); }
+.rz-panel .pz-btn {
+  flex-shrink: 0; padding: 9px 16px; border-radius: 10px; border: none;
+  background: var(--red); color: #fff; font-size: 14px; font-weight: 600;
+  font-family: inherit; cursor: pointer; transition: opacity 0.15s;
+}
+.rz-panel .pz-btn:disabled { opacity: 0.35; cursor: default; }
+.rz-panel .pz-btn-ghost { background: none; border: 1px solid var(--line); color: var(--stone); }
+.rz-panel .pz-btn-ghost.armed { border-color: var(--red); color: var(--red); }
+.rz-panel .pz-bar-note { font-size: 11px; color: var(--stone); margin-top: 5px; text-align: center; }
+.rz-panel .pz-suggest {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 8px);
+  list-style: none; background: var(--white);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.1);
+  max-height: min(50vh, 360px); overflow-y: auto;
+}
+.rz-panel .pz-sug {
+  width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; background: none; border: none; border-bottom: 1px solid var(--line);
+  text-align: left; font-family: inherit; font-size: 14px; color: var(--ink); cursor: pointer;
+}
+.rz-panel .pz-suggest li:last-child .pz-sug { border-bottom: none; }
+.rz-panel .pz-sug:hover:not(:disabled) { background: var(--red-light); }
+.rz-panel .pz-sug:disabled { opacity: 0.45; cursor: default; }
+.rz-panel .pz-sug-town { font-size: 12px; color: var(--stone); white-space: nowrap; }
+.rz-panel .pz-sug-empty { padding: 12px; font-size: 13px; color: var(--stone); }
+
+/* ── 玩法說明 ── */
+.rz-panel .pz-modal {
+  position: fixed; inset: 0; z-index: 1000;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.rz-panel .pz-modal-card {
+  background: var(--white); color: var(--ink);
+  border-radius: 16px; width: 100%; max-width: 460px; max-height: 88vh; overflow-y: auto;
+  padding: 18px 18px 16px; font-size: 13px; line-height: 1.7;
+}
+.rz-panel .pz-modal-head { display: flex; align-items: center; margin-bottom: 8px; }
+.rz-panel .pz-modal-head b { flex: 1; font-family: 'Noto Serif TC', serif; font-size: 18px; font-weight: 900; }
+.rz-panel .pz-modal-x { background: none; border: none; font-size: 18px; color: var(--stone); cursor: pointer; padding: 4px 6px; }
+.rz-panel .pz-modal-card h4 { font-size: 13px; margin: 12px 0 2px; color: var(--red-dark); }
+body.dark .rz-panel .pz-modal-card h4 { color: var(--red); }
+.rz-panel .pz-modal-card ol, .rz-panel .pz-modal-card ul { padding-left: 20px; }
+.rz-panel .pz-modal-card ul { list-style: none; padding-left: 2px; }
+.rz-panel .pz-modal-ok { display: block; margin: 16px auto 0; }

@@ -118,6 +118,7 @@ var featureFlags = {
   scanChallengeVerify: { vis: 'admin', perm: 'admin' },
   birthdayNotice: { vis: 'admin',   perm: 'admin'   },  // 生日店家通知（煙火）；預設關（admin），後台改 all 開放
   badges:         { vis: 'admin',   perm: 'admin'   },  // 獎章（任務頁橫幅＋面板，js/badges.js）；測完後台改 all 開放
+  dailyPuzzle:    { vis: 'admin',   perm: 'admin'   },  // Razuru 每日猜謎（首頁卡片＋面板，finder.html「Razuru」段）；同後台預設、缺 key 視為 admin（2026-12-01）
 };
 
 const ROLE_LEVEL = { all: 0, viewer: 1, member: 2, director: 3, admin: 4 };
@@ -305,6 +306,9 @@ function applyFeatureFlags() {
     resetOnboardBtn.style.display = show ? '' : 'none';
     resetOnboardBtn.classList.toggle('ff-locked', show && !canUse('onboardingTour'));
   }
+
+  // ── 首頁「今日精選」的 Razuru 卡片看 dailyPuzzle 權限：權限或身分變了就重畫（內容沒變不會重設；2026-12-01）
+  if (typeof renderHomeFeature === 'function') renderHomeFeature();
 }
 
 // ── 7. Beta Gate ─────────────────────────────────────────────────────────────
@@ -437,8 +441,8 @@ auth.onAuthStateChanged(async user => {
       currentDisplayName = userData ? (userData.nickname || user.displayName || '匿名') : '';
       currentAvatarUrl   = avatar;
 
-      // GA4: 綁定 user_id（跨裝置識別）
-      if (typeof gtag === 'function') {
+      // GA4: 綁定 user_id（跨裝置識別）；Razuru 練習模式整頁不送 GA（window._gaOff，finder.html <head>；2026-12-01）
+      if (typeof gtag === 'function' && !window._gaOff) {
         gtag('config', 'G-D5PB53XF7P', { user_id: user.uid });
       }
 

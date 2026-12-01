@@ -30,7 +30,10 @@
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
-  gtag('config', 'G-D5PB53XF7P');
+  // Razuru 練習模式（?page=razuru&practice，幹部以上測試用）整頁不送 GA，連 page_view 都不送（2026-12-01；判斷同 js/razuru.js 的 PRACTICE）。
+  // 沒有 config 事件就送不出去；js/auth.js 登入後綁 user_id 的 config、本檔的 razuru_open 也看 window._gaOff
+  window._gaOff = /[?&]page=razuru(?:&|$)/.test(location.search) && /[?&]practice(?:[=&]|$)/.test(location.search);
+  if (!window._gaOff) gtag('config', 'G-D5PB53XF7P');
 </script>
 <script>if(localStorage.getItem('darkMode')==='1')document.documentElement.classList.add('dark-early');</script>
 <script>
@@ -42,7 +45,8 @@
     var get = function (k) { return (p.get(k) || '').trim().slice(0, 60); };
     // ?id= 是個人頁（js/profile.js）連過來的格式，當成 ?shop=（2026-11-12）
     var d = { shop: get('shop') || get('id'), collection: get('collection'), q: get('q'), page: get('page') };
-    if (['finder', 'favorites', 'reviews', 'challenges'].indexOf(d.page) === -1) d.page = '';
+    // razuru＝Razuru 每日猜謎的面板（2026-12-01；puzzle.html 也轉址到這裡），程式在本檔「Razuru」段
+    if (['finder', 'favorites', 'reviews', 'challenges', 'razuru'].indexOf(d.page) === -1) d.page = '';
     if (d.shop || d.collection || d.q || d.page) {
       window._dlParams = d;
       document.documentElement.classList.add('dl-wait');
@@ -1271,6 +1275,11 @@
   .home-feature.hf-bd .hf-label { color: #993556; }
   .home-feature.hf-new { background: var(--red-light); border-color: var(--red); }
   .home-feature.hf-new .hf-label { color: var(--red); }
+  /* Razuru 每日猜謎卡（2026-12-01，本檔「Razuru」段）：功能權限 perm 不夠時變淡，點了跳提示 */
+  .home-feature.hf-rz { background: var(--pause-bg); border-color: #f0c47a; }
+  .home-feature.hf-rz .hf-label { color: var(--pause-txt); }
+  body.dark .home-feature.hf-rz { border-color: #4a3a12; }
+  .home-feature.ff-locked { opacity: 0.5; cursor: not-allowed; }
   body.dark .home-feature.hf-bd { background: #200e14; border-color: #4a1e2e; }
   body.dark .home-feature.hf-bd .hf-label { color: #ed93b1; }
   .home-tags { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -2151,6 +2160,46 @@
   body.dark .bdg-share-sw { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.22); }
   body.dark .bdg-share-sw[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.22), 0 0 0 3px var(--white), 0 0 0 5px var(--ink); }
 
+  /* ── Razuru 每日猜謎面板（2026-12-01，本檔「Razuru」段）：外殼比照「我的獎章」（.bdg-panel），打開前就要有；
+     遊戲本身的樣式在 assets/css/razuru.css（點了才載）。--bg 是遊戲的底色（同 puzzle.html）。
+     面板裡的疊放：載入畫面 90 ＜ 頁首 100 ＜ 搜尋列 200 ＜ 玩法說明 1000（後兩個在 razuru.css）。
+     開著時 #stampToast（700）拉到面板上面，並抬到搜尋列（約 92px）上方；隱私說明（.fullscreen-modal 3000）本來就在上面。
+     面板 1490：在深連結遮罩 1450 之上、#betaGate 1500 之下——網站關閉（siteAccess）時深連結 ?page=razuru 會在 js/auth.js 判斷前就打開面板，
+     關閉畫面要蓋得住（獎章面板只能從畫面裡點開，沒這個問題） */
+  .rz-panel { --bg: #f2ece3; position: fixed; inset: 0; z-index: 1490; background: rgba(0,0,0,0.45); display: none; justify-content: center; }
+  body.dark .rz-panel { --bg: #0e0c09; }
+  .rz-panel.open { display: flex; }
+  body.rz-open #stampToast { z-index: 1700; bottom: calc(108px + env(safe-area-inset-bottom, 0px)); }
+  .rz-panel-inner {
+    position: relative; width: 100%; max-width: 600px; height: 100%; background: var(--bg);
+    overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
+  .rz-head {
+    position: sticky; top: 0; z-index: 100; background: var(--white);
+    display: flex; align-items: center; gap: 6px;
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 14px 8px 8px; border-bottom: 1px solid var(--line);
+  }
+  .rz-back { background: none; border: none; font-size: 28px; line-height: 1; color: var(--red); cursor: pointer; padding: 0 6px 3px; font-family: inherit; }
+  .rz-head-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rz-rules-btn {
+    flex-shrink: 0; border: 1px solid var(--line); background: none; border-radius: 8px;
+    padding: 4px 10px; font-size: 12px; color: var(--stone); cursor: pointer; font-family: inherit;
+  }
+  .rz-rules-btn:hover { color: var(--red); border-color: var(--red); }
+  /* 第一次打開時的載入畫面（進度條沿用深連結遮罩的 .dl-*）：蓋住頁首以下，載入中不能捲 */
+  .rz-load {
+    position: absolute; inset: 0; z-index: 90; display: none;
+    align-items: center; justify-content: center; padding: 20px;
+    background: var(--bg); transition: opacity .3s ease;
+  }
+  .rz-panel-inner.rz-loading { overflow: hidden; }
+  .rz-panel-inner.rz-loading .rz-load { display: flex; }
+  .rz-panel-inner.rz-load-out .rz-load { opacity: 0; pointer-events: none; }
+  .rz-load-retry {
+    margin-top: 14px; padding: 8px 22px; border: none; border-radius: 18px;
+    background: var(--red); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit;
+  }
+
   /* ── Fullscreen Modals (Privacy / Onboarding) ── */
   .fullscreen-modal {
     position: fixed; inset: 0; z-index: 3000;
@@ -2462,14 +2511,15 @@ function icToast(el, msg) {
   </div>
 </div>
 <script>
-// 標題依連結類型（page 已在 <head> 檢查過只會是這四個之一）
+// 標題依連結類型（page 已在 <head> 檢查過只會是這五個之一）
 (function () {
   var d = window._dlParams, el = document.getElementById('dlLabel');
   if (!d || !el) return;
   el.textContent = d.shop ? '正在打開店家…'
     : d.collection ? '正在打開懶人包…'
     : d.q ? '正在搜尋「' + d.q + '」…'
-    : { finder: '正在打開搜尋頁…', favorites: '正在打開收藏…', reviews: '正在打開貼文…', challenges: '正在打開任務頁…' }[d.page];
+    : { finder: '正在打開搜尋頁…', favorites: '正在打開收藏…', reviews: '正在打開貼文…', challenges: '正在打開任務頁…',
+        razuru: '正在打開 Razuru…' }[d.page];
 })();
 </script>
 
@@ -4510,8 +4560,208 @@ document.getElementById('bnavChallenges').addEventListener('click', async () => 
   switchPage('challenges');
 });
 
+// ── Razuru 每日猜謎（2026-12-01 第三段：從 puzzle.html 搬進 finder）────────────────────────────
+// 入口：首頁「今日精選」的卡片（renderHomeFeature；功能權限 dailyPuzzle：vis 管看不看得到、perm 管能不能玩，同制霸地圖）、
+//   深連結 ?page=razuru（練習模式加 &practice，幹部以上；puzzle.html 轉址過來也是這個；見下面「深連結」段 _dlStart）。
+// 點了才載：assets/css/razuru.css、js/puzzle-core.js、js/razuru.js，只載一次（第二次打開直接顯示；失敗的可以重試）。
+//   finder 打開時一個都不載。遊戲畫在面板裡的 #pzRoot（js/razuru.js），這裡只有面板外殼：頁首（‹、標題、玩法）、載入畫面。
+// 面板比照「我的獎章」（.bdg-panel）；載入畫面比照制霸地圖：程式 30% → 題目 70% → 照片 100%，後兩段由 js/razuru.js
+//   透過 window.RazuruHooks 回報；超過 15 秒先收起（遊戲自己有讀取中、錯誤訊息）。
+// 返回鍵：打開時 pushState 一筆（網址不改，跟深連結一樣），按返回（popstate）就關面板；頁首的「‹」、Escape 也是返回。
+// GA4：razuru_open（source＝home_card／link）；puzzle_view 等遊戲裡的事件由 js/razuru.js 送。練習模式都不送。
+// 狀態用 var：深連結（下一段 _dlStart）在這段之後、同一支 script 裡就會呼叫 openRazuru
+var _rzFiles = {};          // 檔案 → 載入的 Promise（失敗的刪掉，重試時再載）
+var _rzLoadP = null;        // 第一次打開時載入中的 Promise（失敗清掉）
+var _rzReady = false;       // 遊戲第一個畫面好了（收起載入畫面；之後打開不再顯示）
+var _rzHist  = false;       // 打開時 pushState 的那一筆還在
+var _rzProg = 0, _rzCap = 0, _rzCreep = null, _rzTimer = null;
+var _RZ_TIMEOUT_MS = 15000;
+
+function _rzIsOpen() {
+  const p = document.getElementById('rzPanel');
+  return !!(p && p.classList.contains('open'));
+}
+
+// 首頁卡片：vis 不夠不顯示；perm 不夠變淡（點了跳提示）。「今天玩過沒」只看這台裝置的進度（js/razuru.js 存的
+// localStorage razuru_play_v1：{ day, number, tries, done }），不讀 Firestore
+function _rzCardHtml() {
+  if (typeof canView !== 'function' || !canView('dailyPuzzle')) return '';
+  const locked = !canUse('dailyPuzzle');
+  const MAX = 6;   // 同 js/puzzle-core.js RZ_MAX_TRIES（那支 finder 打開時不載）
+  let main = '每天一題，猜猜是哪家店';
+  if (!locked) {
+    let play = null;
+    try { play = JSON.parse(localStorage.getItem('razuru_play_v1') || 'null'); } catch (e) { play = null; }
+    const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);   // 台灣日期（同 puzzle-core.js rzTwDay）
+    const n = play && play.day === today && Array.isArray(play.tries) ? play.tries.length : 0;
+    if (n && play.done) main = '今天玩過了，明天見';
+    else if (n) main = `進行中・已用 ${Math.min(n, MAX)}／${MAX} 次`;
+  }
+  return `<div class="home-feature hf-rz${locked ? ' ff-locked' : ''}" data-razuru="1">
+    <div class="hf-label">🧩 Razuru 每日猜謎</div><div class="hf-main">${main}</div></div>`;
+}
+function _rzCardClick() {
+  if (!canUse('dailyPuzzle')) { showAccessToast(); return; }
+  openRazuru('home_card');
+}
+
+function _rzEnsurePanel() {
+  if (document.getElementById('rzPanel')) return;
+  const el = document.createElement('div');
+  el.id = 'rzPanel';
+  el.className = 'rz-panel';
+  el.innerHTML = `
+    <div class="rz-panel-inner" id="rzPanelInner" role="dialog" aria-modal="true" aria-label="Razuru 每日拉麵猜謎">
+      <div class="rz-head">
+        <button type="button" class="rz-back" id="rzBack" aria-label="返回">${icHtml('chevron-left')}</button>
+        <span class="rz-head-title">Razuru 每日拉麵猜謎</span>
+        <button type="button" class="rz-rules-btn" id="pzRulesBtn" hidden>玩法</button>
+      </div>
+      <div class="rz-load" role="status" aria-live="polite">
+        <div class="dl-wrap">
+          <div class="dl-icon" aria-hidden="true">🧩</div>
+          <div class="dl-label">Razuru 每日拉麵猜謎</div>
+          <div class="dl-text" id="rzLoadText">載入遊戲…</div>
+          <div class="dl-track" aria-hidden="true"><div class="dl-fill" id="rzLoadFill"></div></div>
+          <div class="dl-pct" id="rzLoadPct" aria-hidden="true">0%</div>
+          <button type="button" class="rz-load-retry" id="rzLoadRetry" hidden>重試</button>
+        </div>
+      </div>
+      <div id="pzRoot"></div>
+    </div>`;
+  document.body.appendChild(el);
+  document.getElementById('rzBack').addEventListener('click', _rzBack);
+  document.getElementById('rzLoadRetry').addEventListener('click', _rzStartLoad);
+}
+
+// 載入畫面的進度（同深連結遮罩 _dlSetProgress／_dlStage：先跳到 pct，再由 _rzCreep 慢慢往 cap 爬）
+function _rzSetProgress(pct, text) {
+  _rzProg = Math.min(100, Math.max(_rzProg, pct));
+  const fill = document.getElementById('rzLoadFill'), num = document.getElementById('rzLoadPct');
+  if (fill) fill.style.width = _rzProg + '%';
+  if (num)  num.textContent = Math.round(_rzProg) + '%';
+  if (text) { const t = document.getElementById('rzLoadText'); if (t) t.textContent = text; }
+}
+function _rzStage(pct, cap, text) { _rzSetProgress(pct, text); _rzCap = Math.max(_rzCap, cap); }
+function _rzHideLoad() {
+  clearInterval(_rzCreep);
+  clearTimeout(_rzTimer);
+  const inner = document.getElementById('rzPanelInner');
+  if (!inner || !inner.classList.contains('rz-loading')) return;
+  inner.classList.add('rz-load-out');
+  setTimeout(() => inner.classList.remove('rz-loading', 'rz-load-out'), 300);
+}
+// js/razuru.js 回報：progress(70)＝題目讀到了；ready()＝第一個畫面好了（照片放上去、或顯示訊息）
+window.RazuruHooks = {
+  progress(pct) { if (!_rzReady) _rzStage(pct, Math.min(95, pct + 25), pct >= 70 ? '載入照片…' : null); },
+  ready() {
+    if (_rzReady) return;
+    _rzReady = true;
+    _rzSetProgress(100, '完成！');
+    _rzHideLoad();
+  },
+};
+
+// 載一個檔案（.css 用 <link>，其他用 <script>）；同一個檔案只載一次，失敗的拿掉、下次重載
+function _rzFile(src) {
+  if (!_rzFiles[src]) {
+    _rzFiles[src] = new Promise((resolve, reject) => {
+      const css = /\.css$/.test(src);
+      const el = document.createElement(css ? 'link' : 'script');
+      if (css) { el.rel = 'stylesheet'; el.href = src; } else { el.src = src; }
+      el.onload = () => resolve();
+      el.onerror = () => { el.remove(); delete _rzFiles[src]; reject(new Error(src + ' 載入失敗')); };
+      document.head.appendChild(el);
+    });
+  }
+  return _rzFiles[src];
+}
+// 第一次打開：樣式和 puzzle-core.js 一起載，都好了才跑 js/razuru.js（它一開始就要量版面、用 puzzle-core 的東西）
+function _rzStartLoad() {
+  if (_rzLoadP) return _rzLoadP;
+  const retry = document.getElementById('rzLoadRetry');
+  if (retry) retry.hidden = true;
+  const inner = document.getElementById('rzPanelInner');
+  if (inner && !_rzReady) inner.classList.add('rz-loading');
+  _rzProg = 0;
+  _rzCap = 0;
+  _rzStage(5, 30, '載入遊戲…');
+  clearInterval(_rzCreep);
+  _rzCreep = setInterval(() => {
+    const inc = (_rzCap - _rzProg) * 0.04;
+    if (inc > 0.05) _rzSetProgress(_rzProg + inc);
+  }, 180);
+  clearTimeout(_rzTimer);
+  _rzTimer = setTimeout(() => { if (!_rzReady) _rzHideLoad(); }, _RZ_TIMEOUT_MS);
+  _rzLoadP = Promise.all([_rzFile('assets/css/razuru.css'), _rzFile('js/puzzle-core.js')])
+    .then(() => _rzFile('js/razuru.js'))
+    .then(() => {
+      if (!window.Razuru) {   // 程式跑到一半出錯：拿掉，重試時重跑
+        delete _rzFiles['js/razuru.js'];
+        document.querySelectorAll('script[src="js/razuru.js"]').forEach(s => s.remove());
+        throw new Error('js/razuru.js 沒有初始化');
+      }
+      const rb = document.getElementById('pzRulesBtn');
+      if (rb) rb.hidden = false;
+      if (!_rzReady) _rzStage(30, 70, '讀取今天的題目…');
+      if (_rzIsOpen()) Razuru.open();
+    })
+    .catch(e => {
+      console.error('[razuru] 載入失敗', e);
+      _rzLoadP = null;
+      clearInterval(_rzCreep);
+      clearTimeout(_rzTimer);
+      if (!_rzReady) {
+        if (inner) inner.classList.add('rz-loading');
+        _rzSetProgress(_rzProg, '載入失敗，請確認網路連線後再試一次');
+        const r = document.getElementById('rzLoadRetry');
+        if (r) r.hidden = false;
+      }
+    });
+  return _rzLoadP;
+}
+
+// source：從哪裡打開（home_card＝首頁卡片、link＝深連結），GA4 razuru_open 用
+function openRazuru(source) {
+  _rzEnsurePanel();
+  if (_rzIsOpen()) return;
+  document.getElementById('rzPanel').classList.add('open');
+  document.body.classList.add('rz-open');   // 讓 #stampToast 浮在面板上面
+  if (!_rzHist) {
+    try { history.pushState({ rzPanel: 1 }, ''); _rzHist = true; } catch (e) { /* 不能用就只靠「‹」關 */ }
+  }
+  // 練習模式（window._gaOff，<head> 算的）不送
+  if (!window._gaOff && typeof gtag === 'function') gtag('event', 'razuru_open', { source: source || 'home_card' });
+  if (window.Razuru) Razuru.open();
+  else _rzStartLoad();
+}
+function closeRazuru() {
+  if (!_rzIsOpen()) return;
+  if (window.Razuru) Razuru.close();
+  document.getElementById('rzPanel').classList.remove('open');
+  document.body.classList.remove('rz-open');
+  if (typeof renderHomeFeature === 'function') renderHomeFeature();   // 卡片上的「今天玩過沒」跟著更新
+}
+// 頁首「‹」、Escape：打開時 push 的那一筆還在就返回（popstate 再關），不在就直接關
+function _rzBack() {
+  if (_rzHist && history.state && history.state.rzPanel) history.back();
+  else { _rzHist = false; closeRazuru(); }
+}
+window.addEventListener('popstate', () => {
+  if (!_rzHist || (history.state && history.state.rzPanel)) return;
+  _rzHist = false;
+  closeRazuru();
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !_rzIsOpen()) return;
+  if (document.querySelector('.fullscreen-modal.open')) return;   // 疊在面板上面的隱私說明等視窗開著：不關面板
+  if (window.Razuru && Razuru.escape()) return;                   // 玩法說明開著：只關說明
+  _rzBack();
+});
+
 // ── 深連結（3b，2026-11-11）──────────────────────────────────────────────────
-// 網址參數：?shop=店家ID ／ ?collection=懶人包ID ／ ?q=關鍵字 ／ ?page=finder|favorites|reviews|challenges
+// 網址參數：?shop=店家ID ／ ?collection=懶人包ID ／ ?q=關鍵字 ／ ?page=finder|favorites|reviews|challenges|razuru
+//   razuru（2026-12-01）：不等功能開關和店家資料，馬上打開 Razuru 面板，之後的進度看面板的載入畫面（見 _dlStart）
 //   ?id=店家ID 當成 ?shop=（個人頁 js/profile.js 的評論店名、踩點卡、地圖「查看詳情」都是這個格式；2026-11-12）
 //   新首頁的店家卡、懶人包、搜尋框、熱門關鍵字都連這裡；任務圖卡 QR code 是 ?page=challenges&utm_source=badge_card。
 //   其他參數一律忽略；同時帶好幾個只用一個：shop ＞ collection ＞ q ＞ page。網址不改（不做切分頁改網址）。
@@ -4624,6 +4874,13 @@ function applyDeepLinkOnce() {
 function _dlStart() {
   if (!_dl) return;
   try {
+    // Razuru：面板馬上蓋上去（z-index 1490 在遮罩 1450 之上、網站關閉畫面 1500 之下），遮罩淡出；權限由遊戲自己檢查（不夠會顯示「還在準備中」）
+    if (_dl.page === 'razuru' && !_dl.shop && !_dl.collection && !_dl.q) {
+      _dlFinished = true;
+      _dlCloseMask();
+      openRazuru('link');
+      return;
+    }
     _dlStage(10, 30, '載入功能設定…');
     _dlCreep = setInterval(() => {
       const inc = (_dlCap - _dlProg) * 0.04;
@@ -4952,6 +5209,9 @@ function renderHomeFeature() {
     <div class="hf-label">🎂 本日壽星</div><div class="hf-main">${escapeHtml(bd['店名'] || '')}</div></div>`);
   if (newCount) textCards.push(`<div class="home-feature hf-new" data-newopen="1">
     <div class="hf-label">新開幕</div><div class="hf-main">近 3 個月 ${newCount} 間新店</div></div>`);
+  // Razuru 每日猜謎（2026-12-01）排第一張：看權限、這台裝置今天玩過沒（_rzCardHtml，本檔「Razuru」段）
+  const rzCard = _rzCardHtml();
+  if (rzCard) textCards.unshift(rzCard);
   // 3 張起改固定寬橫捲（樣式見 .home-feature-row.home-hscroll），2 張以內維持均分滿版
   if (textCards.length) parts.push(
     `<div class="home-feature-row${textCards.length >= 3 ? ' home-hscroll' : ''}">${textCards.join('')}</div>`);
@@ -5060,6 +5320,7 @@ document.getElementById('pageHome')?.addEventListener('click', e => {
     return;
   }
   if (e.target.closest('[data-newopen]'))   { _homeSearchTo('新開幕'); return; }
+  if (e.target.closest('[data-razuru]'))    { _rzCardClick(); return; }
   const fac = e.target.closest('[data-faction]');
   if (fac) { _homeSearchTo(fac.dataset.faction); return; }
 });

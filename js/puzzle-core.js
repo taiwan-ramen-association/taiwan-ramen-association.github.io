@@ -1,6 +1,6 @@
 // ── puzzle-core.js ───────────────────────────────────────────────────────────
-// Razuru 每日拉麵猜謎（遊戲頁 puzzle.html）的計算核心：不碰畫面、不讀 Firestore，給資料 → 算結果。
-// 畫面、登入、讀寫在 js/puzzle.js。2026-11-30 第五段新增。
+// Razuru 每日拉麵猜謎的計算核心：不碰畫面、不讀 Firestore，給資料 → 算結果。2026-11-30 第五段新增。
+// 畫面、登入、讀寫在 js/razuru.js（2026-12-01 起遊戲在 finder.html 的面板裡，點了才載這兩支；原本的 puzzle.html 改成轉址頁）。
 // 規格：ramen-finder-notes/daily-puzzle-system.md §三（玩法）、puzzle-schema.md §一、§四、§五（混淆）
 // 測試：ramen-finder-notes/tests/razuru-puzzle.test.js（node --test，不用裝套件）
 // 提供全域常數：RZ_MAX_TRIES, RZ_CLUES, RZ_CATEGORY_LABELS
@@ -11,7 +11,7 @@
 //   遊戲  rzClue, rzMarks, rzStage, rzSolved, rzOver, rzCleanTries, rzShareText
 //   拼圖  rzSeed, rzNewSeed, rzSeededRand, rzDeal, rzStageLayout, rzStageFiles, rzFullBox, rzTileGeom, rzImgOf
 //         （3×3 拼圖，2026-12-01 起取代馬賽克）
-//   練習  rzNameLength, rzPracticeable, rzSeedOf, rzPracticeDay, rzShuffle（練習模式 puzzle.html?practice，2026-12-01）
+//   練習  rzNameLength, rzPracticeable, rzSeedOf, rzPracticeDay, rzShuffle（練習模式 finder.html?page=razuru&practice，2026-12-01）
 //   題組  rzPublicCredit, rzPracticeItem, rzPracticeItemOk, rzPracticeSig, rzPracticeSetDoc（幹部練習題組 puzzlePractice/current）
 //   成績  rzEmptyStats, rzCleanStats, rzWithResult, rzMergeResults, rzComputeStats, rzStatsDoc, rzStaleUnfinished
 
@@ -19,6 +19,7 @@ var RZ_MAX_TRIES = 6;
 var RZ_NEAR_KM = 50;          // 🟧：不同縣市、直線 50 公里內
 var RZ_REST_LOOKBACK = 7;     // 算連勝時最多讀幾天的題目，確認那天是不是沒題目
 var RZ_MAX_RESULTS = 5000;    // firestore.rules：results 最多 5000 筆
+// 分享連結維持 puzzle.html（短、連結預覽用它的 og 標籤）：那頁會轉到 finder.html?page=razuru，utm 參數帶過去（2026-12-01）
 var RZ_SHARE_URL = 'https://www.taiwanramen.org/puzzle.html?utm_source=share';
 
 // 每一次猜測的結果；分享格子用同一套。⏭️ 加了 FE0F，各平台才會畫成 emoji
@@ -374,7 +375,7 @@ function rzStaleUnfinished(play, today) {
   return { day: String(play.day || ''), number: play.number, n: tries.length };
 }
 
-// ── 練習模式（puzzle.html?practice，只有 admin；2026-12-01）──
+// ── 練習模式（finder.html?page=razuru&practice，只有 admin；2026-12-01）──
 // 直接拿題庫（puzzles 文件）的題目來玩，不經排程、不混淆，所以要照排程函式 functions/razuru-core.js 同一套規則轉：
 // 測試逐項比對 buildDay 解出來的內容、unplayable、nameLength
 // 每題的照片（同 razuru-core.js FILES）：s4＝完整照片（沿用舊名）、t0～t8＝9 塊。2026-12-01 以前的 s1～s3 馬賽克不用了
