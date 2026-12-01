@@ -8,8 +8,9 @@
 //   日期  rzTwDay, rzAddDays, rzDiffDays, rzDayOfNumber, rzMsToNextDay, rzDayLabel
 //   混淆  rzDecode
 //   店家  rzShopsFromData, rzPlayableList, rzSearch
-//   遊戲  rzClue, rzMarks, rzStage, rzImageKey, rzSolved, rzOver, rzCleanTries, rzShareText
-//   拼圖  rzSeed, rzNewSeed, rzSeededRand, rzDeal, rzStageLayout, rzTileGeom, rzImgOf（3×3 拼圖，2026-12-01 起取代馬賽克）
+//   遊戲  rzClue, rzMarks, rzStage, rzSolved, rzOver, rzCleanTries, rzShareText
+//   拼圖  rzSeed, rzNewSeed, rzSeededRand, rzDeal, rzStageLayout, rzStageFiles, rzFullBox, rzTileGeom, rzImgOf
+//         （3×3 拼圖，2026-12-01 起取代馬賽克）
 //   練習  rzNameLength, rzPracticeable, rzSeedOf, rzPracticeDay, rzShuffle（練習模式 puzzle.html?practice，2026-12-01）
 //   題組  rzPublicCredit, rzPracticeItem, rzPracticeItemOk, rzPracticeSig, rzPracticeSetDoc（幹部練習題組 puzzlePractice/current）
 //   成績  rzEmptyStats, rzCleanStats, rzWithResult, rzMergeResults, rzComputeStats, rzStatsDoc, rzStaleUnfinished
@@ -162,8 +163,6 @@ function rzMarks(tries, byId, answer) {
 }
 // 第幾階（1～6）：還沒猜是第 1 階，每猜錯或跳過一次多一階
 function rzStage(used) { return Math.max(1, Math.min(used + 1, RZ_MAX_TRIES)); }
-// 第 1～3 階是馬賽克 s1～s3，第 4 階起是清晰照片 s4
-function rzImageKey(stage) { return stage >= 4 ? 's4' : 's' + stage; }
 function rzSolved(tries, answerId) { return tries.indexOf(answerId) >= 0; }
 function rzOver(tries, answerId) { return rzSolved(tries, answerId) || tries.length >= RZ_MAX_TRIES; }
 // razuru_play_v1 讀進來整理：只留店家 ID（字串）或 null（跳過），最多 6 次
@@ -240,6 +239,22 @@ function rzStageLayout(deal, n) {
   }
   if (n === 5) return { grid: 'square', pieces: all.map(function (p) { return at(p, p); }) };
   return { grid: 'full', pieces: [] };
+}
+// 第 n 階畫面要用到哪幾張照片（檔案 key）：第 1 階 1 塊、第 2 階 4 塊、第 3～5 階 9 塊、第 6 階只要完整照片 s4。
+// 遊戲一階一階載：只載這一階要的，再預載下一階的（猜錯時馬上換得過去），所以第 1 階最多拿得到 4 塊、完整照片到第 5 階才載
+function rzStageFiles(deal, n) {
+  if (n >= 6) return ['s4'];
+  var o = deal.order;
+  return (n <= 1 ? o.slice(0, 1) : n === 2 ? o.slice(0, 4) : o.slice()).map(function (p) { return RZ_TILE_KEYS[p]; });
+}
+// 第 6 階完整照片在框裡的位置：寬 F（太高就縮到 maxH，左右置中），回傳 { left, w, h } 和 from（transform）：
+// 放大到「正中央的正方形剛好填滿 F×F 框」的樣子（＝第 5 階的畫面），從這裡拉遠到 none。照片 iw×ih 是原始大小（比例就好）
+function rzFullBox(F, iw, ih, maxH) {
+  var w = F, h = F * ih / iw;
+  if (maxH && h > maxH) { h = maxH; w = h * iw / ih; }
+  var left = (F - w) / 2, s = Math.min(w, h), k = F / s;
+  return { left: left, w: w, h: h,
+           from: 'translate(' + (-left - k * (w - s) / 2) + 'px, ' + (-k * (h - s) / 2) + 'px) scale(' + k + ')' };
 }
 // 切塊範圍：照片 w×h 正中央的正方形（邊長＝短邊），切 3×3；每塊輸出 px（最多 maxPx，原圖不夠大就用能切的大小）。
 // 完整照片 s4 是同一張照片等比縮小，所以第 6 階拉遠時正方形的位置對得上（後台 §19 pzTileGeom 同一套）

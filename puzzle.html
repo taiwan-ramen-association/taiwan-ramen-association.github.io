@@ -195,20 +195,38 @@
     display: flex; align-items: center; justify-content: center; font-size: 16px;
   }
   .pz-slot.now { border-color: var(--red); }
-  .pz-frame {
-    position: relative; min-height: 220px;
-    background: #1a1209; border-radius: 14px; overflow: hidden;
-    display: flex; align-items: center; justify-content: center;
+  /* ── 3×3 拼圖板（2026-12-01 起取代馬賽克；js/puzzle.js 的 Board 畫，框的寬高也由它設：F×F，第 6 階照片的比例）──
+     每塊是 F×F 的 div，用 transform 縮放、移動；灰色空位不畫 */
+  .pz-frame { position: relative; width: 340px; height: 340px; margin: 0 auto; }
+  .pz-frame.clip { overflow: hidden; border-radius: 14px; }
+  .pz-pc {
+    position: absolute; left: 0; top: 0; transform-origin: 0 0;
+    background-size: 100% 100%; background-repeat: no-repeat;
+    backface-visibility: hidden; pointer-events: none; opacity: 0;
   }
-  .pz-frame img { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; }
+  .pz-sq { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden; pointer-events: none; z-index: 5; }
+  .pz-full {
+    position: absolute; left: 0; top: 0; display: block; max-width: none; border-radius: 14px;
+    transform-origin: 0 0; opacity: 0; visibility: hidden; pointer-events: none; z-index: 6;
+  }
+  .pz-a11y { position: absolute; inset: 0; pointer-events: none; }   /* 讀螢幕軟體用的描述（Board 設 aria-label） */
+  /* 第 4 階歸位的綠框（August 2026-12-01 定綠框，不用角落打勾） */
+  .pz-mk {
+    position: absolute; pointer-events: none; z-index: 50; opacity: 0; transform: scale(.8);
+    border: 3px solid #16a34a; box-shadow: inset 0 0 0 1px rgba(255,255,255,.75), 0 0 8px rgba(22,163,74,.5);
+    transition: opacity .25s, transform .25s cubic-bezier(.3,1.6,.5,1);
+  }
+  .pz-mk.on { opacity: 1; transform: none; }
   .pz-frame-msg {
-    position: absolute; inset: 0; display: none;
+    position: absolute; inset: 0; display: none; z-index: 60;
     align-items: center; justify-content: center; text-align: center;
+    background: #1a1209; border-radius: 14px;
     color: #d8cfc2; font-size: 13px; padding: 20px; cursor: pointer;
   }
   .pz-frame.loading .pz-frame-msg.loading,
   .pz-frame.broken .pz-frame-msg.broken { display: flex; }
-  .pz-frame.broken img { visibility: hidden; }
+  /* 已經有照片在框裡（換到下一階時還沒載好）：只蓋半透明，看得到原本的 */
+  .pz-frame:not([data-stage="0"]) .pz-frame-msg { background: rgba(26,18,9,.72); }
   .pz-hints { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
   .pz-hints .tag { font-size: 12px; padding: 3px 10px; }
   .pz-tries { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
@@ -370,8 +388,8 @@
       <span class="pz-left" id="pzLeft"></span>
     </div>
     <div class="pz-slots" id="pzSlots"></div>
-    <div class="pz-frame" id="pzFrame">
-      <img id="pzImg" alt="">
+    <!-- 3×3 拼圖板：9 塊、第 5 階的無縫正方形、完整照片、綠框都由 js/puzzle.js 的 Board 加進來 -->
+    <div class="pz-frame" id="pzFrame" data-stage="0">
       <div class="pz-frame-msg loading">照片載入中…</div>
       <div class="pz-frame-msg broken" id="pzImgRetry">照片載入失敗，點這裡重試</div>
     </div>
@@ -416,14 +434,14 @@
     </div>
     <p>每天一張拉麵店的照片，猜猜是哪一家！全台灣同一題，台灣時間 00:00 換題。</p>
     <h4>6 次機會</h4>
-    <p>猜錯或跳過一次，就多一個提示：</p>
+    <p>照片正中央切成 9 塊。猜錯或跳過一次，就多給一些：</p>
     <ol>
-      <li>粗格子的馬賽克＋照片分類</li>
-      <li>格子細一點的馬賽克</li>
-      <li>格子更細的馬賽克</li>
-      <li>清晰照片</li>
-      <li>＋縣市</li>
-      <li>＋鄉鎮市區、店名字數（完整店名含分店名，不算空白）</li>
+      <li>1 塊＋照片分類</li>
+      <li>4 塊</li>
+      <li>9 塊（打亂）</li>
+      <li>十字 5 塊回到原位（綠框）</li>
+      <li>9 塊全部回到原位＋縣市</li>
+      <li>完整照片＋鄉鎮市區、店名字數（完整店名含分店名，不算空白）</li>
     </ol>
     <h4>怎麼猜</h4>
     <p>輸入店名的任一段，從清單選店，再按「猜」。清單只有營業中的店。跳過也算用掉一次。</p>
