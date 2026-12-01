@@ -9,7 +9,8 @@
 //   混淆  rzDecode
 //   店家  rzShopsFromData, rzPlayableList, rzSearch
 //   遊戲  rzClue, rzMarks, rzStage, rzImageKey, rzSolved, rzOver, rzCleanTries, rzShareText
-//   練習  rzNameLength, rzPracticeable, rzPracticeDay, rzShuffle（admin 練習模式 puzzle.html?practice，2026-12-01）
+//   練習  rzNameLength, rzPracticeable, rzPracticeDay, rzShuffle（練習模式 puzzle.html?practice，2026-12-01）
+//   題組  rzPublicCredit, rzPracticeItem, rzPracticeItemOk, rzPracticeSig, rzPracticeSetDoc（幹部練習題組 puzzlePractice/current）
 //   成績  rzEmptyStats, rzCleanStats, rzWithResult, rzMergeResults, rzComputeStats, rzStatsDoc, rzStaleUnfinished
 
 var RZ_MAX_TRIES = 6;
@@ -294,17 +295,22 @@ function rzPracticeable(p, shops) {
 }
 
 // 題庫的題目 → 遊戲用的題目（格式同 puzzle.js decodeDay；練習沒有題號）。urls：{ s1～s4: 下載網址 }
+// 幹部練習題組的一題（rzPracticeItem 產生的）也能直接丟進來：credit 已經是公開署名或 null
 function rzPracticeDay(p, shop, urls) {
-  var c = p.credit;
   return {
     answerId: String(p.shopId),
     number: null,
     category: String(p.category || 'other'),
     img: { s1: String(urls.s1 || ''), s2: String(urls.s2 || ''), s3: String(urls.s3 || ''), s4: String(urls.s4 || '') },
     hints: { city: String(shop.city || ''), district: String(shop.town || ''), nameLength: rzNameLength(shop.name) },
-    credit: c && !c.anonymous && c.name ? { name: String(c.name), link: String(c.link || '') } : null,
+    credit: rzPublicCredit(p.credit),
     revealNote: String(p.revealNote || '')
   };
+}
+
+// 公開署名：匿名或沒有名字就是 null（同 razuru-core.js buildDay）
+function rzPublicCredit(c) {
+  return c && !c.anonymous && c.name ? { name: String(c.name), link: String(c.link || '') } : null;
 }
 
 // 洗牌（Fisher–Yates，原地打亂、回傳同一個陣列）；rand 平常傳 Math.random，測試傳固定的
@@ -314,4 +320,47 @@ function rzShuffle(arr, rand) {
     var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
   }
   return arr;
+}
+
+// ── 幹部練習題組（puzzlePractice/current；2026-12-01）──
+// admin 在練習模式從題庫產生、幹部以上讀來練習（題庫本身只有 admin 和出題者讀得到）。
+// 一題只留遊戲要用的欄位：不放出題者帳號（createdBy）、匿名者本名、人物照同意紀錄（consent）、審核紀錄
+var RZ_PRACTICE_MAX_BYTES = 900000;   // Firestore 一份文件上限 1 MiB，留點空間
+
+// 題庫的題目 → 題組的一題。urls：{ s1～s4: 下載網址 }（admin 用 Storage SDK 拿的；網址帶 token，幹部不用 Storage 權限）
+function rzPracticeItem(p, urls) {
+  return {
+    id: String(p.id),
+    shopId: String(p.shopId),
+    category: String(p.category || 'other'),
+    img: { s1: String(urls.s1 || ''), s2: String(urls.s2 || ''), s3: String(urls.s3 || ''), s4: String(urls.s4 || '') },
+    credit: rzPublicCredit(p.credit),
+    revealNote: String(p.revealNote || '')
+  };
+}
+
+// 題組的一題現在能不能練：店家現在還營業中（題組產生後才歇業的跳過）、4 張照片網址都是 https
+function rzPracticeItemOk(it, shops) {
+  if (!it || typeof it.id !== 'string' || !it.img) return false;
+  if (!RZ_FILES.every(function (k) { return /^https:\/\//.test(String(it.img[k] || '')); })) return false;
+  var s = shops.byId[it.shopId];
+  return !!(s && s.active);
+}
+
+// 題庫比對碼：能練的題目（ID、店家、分類、照片檔名、公開署名、公布備註）排序後算 FNV-1a，格式「題數-8 位 16 進位」。
+// admin 畫面比對「題組產生時」和「現在」的比對碼，不一樣就提示要更新（通過新題、下架、重調馬賽克、店家歇業、改署名都會變）
+function rzPracticeSig(list) {
+  var rows = list.map(function (p) {
+    return JSON.stringify([String(p.id), String(p.shopId), String(p.category || 'other'),
+      RZ_FILES.map(function (k) { return String((p.files || {})[k] || ''); }),
+      rzPublicCredit(p.credit), String(p.revealNote || '')]);
+  }).sort();
+  var s = rows.join('\n'), h = 0x811c9dc5;
+  for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return list.length + '-' + ('0000000' + h.toString(16)).slice(-8);
+}
+
+// 寫進 puzzlePractice/current 的內容（updatedAt 由 puzzle.js 加伺服器時間）；欄位要跟 firestore.rules 的白名單一致（測試比對）
+function rzPracticeSetDoc(items, sig) {
+  return { items: items, count: items.length, sig: String(sig || '') };
 }

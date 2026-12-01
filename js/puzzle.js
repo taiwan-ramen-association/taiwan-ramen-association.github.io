@@ -6,8 +6,9 @@
 //     users/{uid}（perm 不是 all 才讀）、puzzleResults/{uid}（登入時）；算連勝時可能多讀幾天的 puzzleDays（看那天有沒有題目）
 // 寫：puzzleResults/{uid}（登入、正式題）；localStorage razuru_results_v1、razuru_play_v1、razuru_rules_seen_v1
 // GA4：puzzle_view、puzzle_play、puzzle_finish、puzzle_share、shop_page_open（source＝puzzle）、puzzle_login
-// 練習模式（puzzle.html?practice，只有 admin；2026-12-01）：讀題庫 puzzles（status＝approved）＋Storage 照片網址，
-//   不讀今天的題目、不存成績、不存進度、不送 GA
+// 練習模式（puzzle.html?practice，幹部以上；2026-12-01）：不讀今天的題目、不存成績、不存進度、不送 GA。
+//   admin：讀題庫 puzzles（status＝approved）＋Storage 照片網址；也在這裡產生／清空幹部練習題組（寫 puzzlePractice/current）
+//   幹部（或 admin 開 ?practice=set）：讀幹部練習題組 puzzlePractice/current（照片網址產生時就放好了）
 
 (function () {
   'use strict';
@@ -34,9 +35,12 @@
   const LS_RULES   = 'razuru_rules_seen_v1';     // 看過玩法說明（第一次來才自動打開）
   const SS_LOGIN   = 'razuru_login_from_save';   // 從「登入即可保存」登入：redirect 回來也要送 puzzle_login
 
-  // 練習模式（2026-12-01）：網址帶 ?practice、而且是 admin 才進得去，其他人照常玩今天的題目。
-  // 帶 ?practice 整頁都不送 GA（puzzle.html 開頭連 page_view 都不送），admin 測試不算進數據
-  const PRACTICE = (() => { try { return new URLSearchParams(location.search).has('practice'); } catch (e) { return false; } })();
+  // 練習模式（2026-12-01）：網址帶 ?practice、而且是幹部以上才進得去，其他人照常玩今天的題目。
+  // admin 讀題庫；幹部讀 admin 產生的幹部練習題組；admin 開 ?practice=set 也讀題組（看幹部看到的畫面）。
+  // 帶 ?practice 整頁都不送 GA（puzzle.html 開頭連 page_view 都不送），測試不算進數據
+  const QS = (() => { try { return new URLSearchParams(location.search); } catch (e) { return null; } })();
+  const PRACTICE = !!QS && QS.has('practice');
+  const PRACTICE_SET = PRACTICE && QS.get('practice') === 'set';
 
   // 權限等級：同 puzzle-admin.html（對齊 js/auth.js getRoleLevel）；featureFlags 缺 key 一律當 admin（同 firestore.rules flagLevel）
   const ROLE_LEVEL   = { all: 0, viewer: 1, member: 2, director: 3, admin: 4 };
@@ -87,10 +91,14 @@
     saveFailed: false,   // 會員寫入失敗，先存在這台裝置
     noStorage: false,    // 這台裝置不能存
     selected: null,      // 搜尋清單點選的店
-    practice: false,     // 練習模式（確認是 admin 才會變 true；2026-12-01）
+    practice: false,     // 練習模式（確認是幹部以上才會變 true；2026-12-01）
   };
-  // 練習模式的題目：list＝能練習的題目，order＝這一輪的順序（list 的索引），pos＝下一題在 order 的位置，round＝第幾輪
-  const P = { list: [], order: [], pos: 0, round: 1, loading: false, urls: {} };
+  // 練習模式的題目：mode＝'bank'（admin 讀題庫）或 'set'（讀幹部練習題組），list＝能練習的題目，
+  // order＝這一輪的順序（list 的索引），pos＝下一題在 order 的位置，round＝第幾輪
+  const P = { mode: '', list: [], order: [], pos: 0, round: 1, loading: false, urls: {} };
+  // 幹部練習題組（admin 讀題庫時的狀態列）：set＝題組現況 { count, sig, updatedAt }（null＝還沒產生），
+  // error＝讀不到的原因，busy＝更新或清空中，skipped＝上次更新時照片網址拿不到、沒放進去的題目 ID
+  const PS = { set: null, error: '', busy: false, skipped: [] };
 
   ga('puzzle_view');
 
@@ -133,13 +141,14 @@
     roleCache = { uid: S.user.uid, role };
     return role;
   }
-  async function isAdminUser() {
-    if (!S.user) return false;
+  // 登入者的權限等級（沒登入、讀不到都當 0）；練習模式判斷幹部以上用
+  async function myLevel() {
+    if (!S.user) return 0;
     try {
-      return (await readRole()) === 'admin';
+      return getRoleLevel(await readRole());
     } catch (e) {
       console.error('[razuru] users', e);
-      return false;
+      return 0;
     }
   }
 
@@ -192,7 +201,10 @@
   }
   async function run() {
     S.settings = (await pSettings) || {};
-    if (PRACTICE && await isAdminUser()) { await startPractice(); return; }   // 不是 admin 就照常玩今天的題目
+    if (PRACTICE) {   // 幹部以上進練習模式（admin 讀題庫、幹部讀題組）；其他人照常玩今天的題目
+      const lv = await myLevel();
+      if (lv >= ROLE_LEVEL.director) { await startPractice(lv >= ROLE_LEVEL.admin && !PRACTICE_SET ? 'bank' : 'set'); return; }
+    }
     if (!(await passGate())) return;
     S.started = true;
     if (S.user) { S.syncedUid = S.user.uid; await syncDevice(); }
@@ -200,8 +212,8 @@
   }
   async function onLogin() {
     if (S.practice) { S.syncedUid = S.user.uid; return; }   // 練習模式不碰成績
-    // 帶 ?practice、先照常玩了今天的題目（權限開放給所有人時）才登入 admin：重新載入，進練習模式
-    if (PRACTICE && await isAdminUser()) { location.reload(); return; }
+    // 帶 ?practice、先照常玩了今天的題目（權限開放給所有人時）才登入幹部以上的帳號：重新載入，進練習模式
+    if (PRACTICE && (await myLevel()) >= ROLE_LEVEL.director) { location.reload(); return; }
     S.syncedUid = S.user.uid;
     const moved = await syncDevice();
     if (S.done && S.number) S.stats = await recordResult(S.number, S.tries.length, rzSolved(S.tries, S.answerId));
@@ -315,36 +327,48 @@
     $('pzImg').removeAttribute('data-key');   // 練習換題時第 1 階照片也要重載（setImage 同一階不重載）
   }
 
-  // ── 練習模式（puzzle.html?practice，只有 admin；2026-12-01）──
-  // 從題庫抽題：已通過、照片齊全、店家營業中（同排程函式），順序隨機、不重複，抽完再洗牌（第 2 輪起標輪數）。
-  // 不存成績、不存進度（razuru_play_v1 不動）、不送 GA；照片網址用 Storage SDK 取得，只有練習模式才載入。
-  // 只開 admin：題庫文件有出題者帳號、匿名者本名、人物照同意紀錄，規則只給 admin 和出題者讀（daily-puzzle-system.md §四）
-  async function startPractice() {
+  // ── 練習模式（puzzle.html?practice，幹部以上；2026-12-01）──
+  // admin（mode＝'bank'）：從題庫抽題：已通過、照片齊全、店家營業中（同排程函式）；照片網址用 Storage SDK 取得，只有這時才載入。
+  //   題庫只有 admin 讀：題庫文件有出題者帳號、匿名者本名、人物照同意紀錄，規則只給 admin 和出題者讀（daily-puzzle-system.md §四）
+  // 幹部（mode＝'set'）：從 admin 產生的幹部練習題組抽題（只有遊戲要用的欄位、照片網址已經放好；題組產生後才歇業的店跳過）
+  // 兩種都是順序隨機、不重複，抽完再洗牌（第 2 輪起標輪數）；不存成績、不存進度（razuru_play_v1 不動）、不送 GA
+  async function startPractice(mode) {
     S.started = true;
     S.practice = true;
     S.syncedUid = S.user ? S.user.uid : null;   // 練習模式不碰成績，之後登入登出都不用併成績
+    P.mode = mode;
     $('practiceBar').hidden = false;
-    showState('<p class="pz-sub">讀取題庫中…</p>');
+    showState('<p class="pz-sub">讀取練習題目中…</p>');
     const shops = await pShops;
     if (!shops) { showError('店家資料載入失敗'); return; }
-    let snap;
+    S.shops = shops;
     try {
-      snap = await db.collection('puzzles').where('status', '==', 'approved').get();
+      P.list = mode === 'bank' ? await loadBank(shops) : await loadSet(shops);
     } catch (e) {
-      console.error('[razuru] 題庫', e);
-      showError('題庫讀取失敗');
+      console.error('[razuru] 練習題目', e);
+      showError(mode === 'bank' ? '題庫讀取失敗' : '幹部練習題組讀取失敗');
       return;
     }
-    S.shops = shops;
-    P.list = snap.docs.map(d => Object.assign({}, d.data(), { id: d.id })).filter(p => rzPracticeable(p, shops));
+    if (mode === 'bank') await loadSetStatus();   // admin：幹部練習題組的狀態＋更新／清空（題庫沒題目也要能清空）
     if (!P.list.length) {
-      showState('<div class="pz-state-icon">🗂️</div><p><b>題庫沒有可以練習的題目</b></p><p class="pz-sub">要有已通過、店家還在營業的題目。</p>');
+      showState(mode === 'bank'
+        ? '<div class="pz-state-icon">🗂️</div><p><b>題庫沒有可以練習的題目</b></p><p class="pz-sub">要有已通過、店家還在營業的題目。</p>'
+        : '<div class="pz-state-icon">🗂️</div><p><b>目前沒有練習題目</b></p><p class="pz-sub">幹部練習題組是空的，請 admin 到練習模式按「更新幹部題組」。</p>');
       return;
     }
     P.order = rzShuffle(P.list.map((_, i) => i), Math.random);
     P.pos = 0;
     await nextPractice();
     if (!lsGet(LS_RULES)) openRules();
+  }
+  async function loadBank(shops) {
+    const snap = await db.collection('puzzles').where('status', '==', 'approved').get();
+    return snap.docs.map(d => Object.assign({}, d.data(), { id: d.id })).filter(p => rzPracticeable(p, shops));
+  }
+  async function loadSet(shops) {
+    const snap = await db.collection('puzzlePractice').doc('current').get();
+    const items = snap.exists && Array.isArray(snap.data().items) ? snap.data().items : [];
+    return items.filter(it => rzPracticeItemOk(it, shops));
   }
 
   // 下一題（公布答案後的「下一題」、上方的「換一題」都走這裡）
@@ -373,7 +397,7 @@
     }
   }
 
-  // 練習題的照片網址：Storage SDK 第一次用到才載入；同一題拿過就記住（第 2 輪抽到不用再拿）
+  // 練習題的照片網址：幹部練習題組本來就有；題庫的題目用 Storage SDK 拿（第一次用到才載入），同一題拿過就記住（第 2 輪抽到不用再拿）
   let storageReady = null;
   function loadStorage() {
     if (firebase.storage) return Promise.resolve();
@@ -390,6 +414,7 @@
     return storageReady;
   }
   async function practiceUrls(p) {
+    if (P.mode === 'set') return p.img;
     if (!P.urls[p.id]) {
       await loadStorage();
       const st = firebase.storage();
@@ -397,6 +422,117 @@
       P.urls[p.id] = { s1: list[0], s2: list[1], s3: list[2], s4: list[3] };
     }
     return P.urls[p.id];
+  }
+
+  // ── 幹部練習題組（admin 讀題庫時才有這一列；2026-12-01）──
+  // 題組是題庫的副本：題庫有變（通過新題、下架、重調馬賽克、店家歇業）要回這裡按「更新幹部題組」，比對碼不一樣會提示。
+  // 「清空」＝寫成 0 題，幹部就不能練（上線後想關掉用這個）。只寫 puzzlePractice/current，規則只准 admin 寫
+  const SET_DOC = () => db.collection('puzzlePractice').doc('current');
+  async function loadSetStatus() {
+    $('practiceSet').hidden = false;
+    try {
+      const snap = await SET_DOC().get();
+      const d = snap.exists ? snap.data() : null;
+      PS.set = d ? { count: d.count || 0, sig: d.sig || '', updatedAt: d.updatedAt || null } : null;
+      PS.error = '';
+    } catch (e) {
+      console.error('[razuru] 幹部練習題組', e);
+      PS.error = (e && e.message) || String(e);
+    }
+    renderSetStatus();
+  }
+  function fmtTime(ts) {
+    const d = ts && typeof ts.toDate === 'function' ? ts.toDate() : ts instanceof Date ? ts : null;
+    if (!d) return '';
+    const p2 = n => String(n).padStart(2, '0');
+    return `${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  }
+  function renderSetStatus(progress) {
+    let t;
+    if (progress) t = progress;
+    else if (PS.error) t = `幹部練習題組：讀取失敗（${PS.error}）`;
+    else if (!PS.set) t = '幹部練習題組：還沒產生，幹部目前不能練習。';
+    else if (!PS.set.count) t = '幹部練習題組：已清空，幹部目前不能練習。';
+    else {
+      const when = fmtTime(PS.set.updatedAt);
+      t = `幹部練習題組：${PS.set.count} 題${when ? `（${when} 更新）` : ''}` +
+        (PS.set.sig === rzPracticeSig(P.list) ? '，跟題庫一致。' : `，題庫有變動（現在能練 ${P.list.length} 題），要更新。`);
+    }
+    if (!progress && PS.skipped.length) t += `（照片網址拿不到、沒放進去：${PS.skipped.join('、')}）`;
+    $('psStatus').textContent = t;
+    $('psUpdate').disabled = $('psClear').disabled = PS.busy;
+  }
+  async function writeSet(doc) {
+    await SET_DOC().set(Object.assign({}, doc, { updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
+    PS.set = { count: doc.count, sig: doc.sig, updatedAt: new Date() };
+    PS.error = '';
+  }
+  async function updateSet() {
+    if (PS.busy) return;
+    PS.busy = true;
+    disarmClear();
+    const items = [], used = [], skipped = [];
+    let done = 0;
+    renderSetStatus(`更新中… 0／${P.list.length}`);
+    try {
+      for (let i = 0; i < P.list.length; i += 4) {   // 一次 4 題（一題 4 張照片）
+        await Promise.all(P.list.slice(i, i + 4).map(async p => {
+          try {
+            items.push(rzPracticeItem(p, await practiceUrls(p)));
+            used.push(p);
+          } catch (e) {
+            console.error('[razuru] 幹部練習題組：照片網址拿不到', p.id, e);
+            skipped.push(p.id);
+          }
+          renderSetStatus(`更新中… ${++done}／${P.list.length}`);
+        }));
+      }
+      items.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));   // 順序固定（幹部端會再洗牌）
+      const doc = rzPracticeSetDoc(items, rzPracticeSig(used));         // 比對碼只算放進去的：有題目沒放進去就會一直提示要更新
+      if (new TextEncoder().encode(JSON.stringify(doc)).length > RZ_PRACTICE_MAX_BYTES) {
+        throw new Error('題組太大，超過 Firestore 一份文件的上限');
+      }
+      await writeSet(doc);
+      PS.skipped = skipped;
+      toast(skipped.length ? `✓ 已更新 ${items.length} 題（${skipped.length} 題照片網址拿不到）` : `✓ 已更新 ${items.length} 題`);
+    } catch (e) {
+      console.error('[razuru] 幹部練習題組更新失敗', e);
+      toast('更新失敗：' + ((e && e.message) || e));
+    } finally {
+      PS.busy = false;
+      renderSetStatus();
+    }
+  }
+  // 清空：3 秒內按第二下才算（同「跳過」，不用 confirm()）
+  let clearTimer = null;
+  function disarmClear() {
+    clearTimeout(clearTimer);
+    clearTimer = null;
+    $('psClear').textContent = '清空';
+    $('psClear').classList.remove('armed');
+  }
+  async function clearSet() {
+    if (PS.busy) return;
+    if (!clearTimer) {
+      $('psClear').textContent = '確定清空？';
+      $('psClear').classList.add('armed');
+      clearTimer = setTimeout(disarmClear, 3000);
+      return;
+    }
+    disarmClear();
+    PS.busy = true;
+    renderSetStatus('清空中…');
+    try {
+      await writeSet(rzPracticeSetDoc([], ''));
+      PS.skipped = [];
+      toast('✓ 已清空幹部練習題組');
+    } catch (e) {
+      console.error('[razuru] 幹部練習題組清空失敗', e);
+      toast('清空失敗：' + ((e && e.message) || e));
+    } finally {
+      PS.busy = false;
+      renderSetStatus();
+    }
   }
 
   // ── 畫面 ──
@@ -724,6 +860,8 @@
     else if (b.dataset.act === 'login') signIn(false);
     else if (b.dataset.act === 'save-login') signIn(true);
     else if (b.dataset.act === 'practice-next') nextPractice();
+    else if (b.dataset.act === 'practice-set-update') updateSet();
+    else if (b.dataset.act === 'practice-set-clear') clearSet();
   });
 
   // ── 登入（同 shop.html：直接跳 Google；加到主畫面的 App 用 redirect；popup 被擋改 redirect）──
