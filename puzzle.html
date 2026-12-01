@@ -30,7 +30,8 @@
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
-  gtag('config', 'G-D5PB53XF7P');
+  // 練習模式（?practice，admin 測試用）整頁不送 GA，連 page_view 都不送（2026-12-01；判斷同 js/puzzle.js 的 PRACTICE）
+  if (!/[?&]practice(?:[=&]|$)/.test(location.search)) gtag('config', 'G-D5PB53XF7P');
 </script>
 <script>if(localStorage.getItem('darkMode')==='1')document.documentElement.classList.add('dark-early');</script>
 <!-- Razuru 每日拉麵猜謎 遊戲頁（2026-11-30 第五段）。規格：ramen-finder-notes/daily-puzzle-system.md；程式 js/puzzle.js、js/puzzle-core.js
@@ -252,6 +253,10 @@
   }
   .pz-next .sp-share-btn { margin-left: 6px; }
 
+  /* ── 練習模式（?practice，只有 admin；2026-12-01）── */
+  .pz-practice { display: flex; align-items: center; gap: 8px; }
+  .pz-practice span { flex: 1; }
+
   /* ── 下方搜尋列（手機優先，固定在畫面下方）── */
   .pz-bar {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 200;
@@ -338,6 +343,12 @@
 
 <main id="mainContent">
   <div class="note-box" id="notice" hidden></div>
+
+  <!-- 練習模式（?practice，只有 admin；2026-12-01）：puzzle.js 確認是 admin 才顯示 -->
+  <div class="note-box pz-practice" id="practiceBar" hidden>
+    <span>🧪 練習模式：從題庫隨機抽題，不記成績、不送 GA。</span>
+    <button type="button" class="sp-share-btn" data-act="practice-next">換一題</button>
+  </div>
 
   <!-- 讀取中、還沒開放、休息日、下架、還沒公布、讀取失敗：由 puzzle.js 填 -->
   <div class="pz-state" id="state"><p class="pz-sub">讀取中…</p></div>

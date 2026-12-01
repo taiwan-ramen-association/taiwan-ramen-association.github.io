@@ -9,6 +9,7 @@
 //   混淆  rzDecode
 //   店家  rzShopsFromData, rzPlayableList, rzSearch
 //   遊戲  rzClue, rzMarks, rzStage, rzImageKey, rzSolved, rzOver, rzCleanTries, rzShareText
+//   練習  rzNameLength, rzPracticeable, rzPracticeDay, rzShuffle（admin 練習模式 puzzle.html?practice，2026-12-01）
 //   成績  rzEmptyStats, rzCleanStats, rzWithResult, rzMergeResults, rzComputeStats, rzStatsDoc, rzStaleUnfinished
 
 var RZ_MAX_TRIES = 6;
@@ -170,8 +171,9 @@ function rzCleanTries(tries) {
     .slice(0, RZ_MAX_TRIES);
 }
 // 分享文字（daily-puzzle-system.md §三「分享」）：不放照片、店名、分類。試玩日沒有題號
-function rzShareText(number, marks, solved) {
-  var head = (number ? 'Razuru #' + number : 'Razuru 試玩') + '　'
+// label：開頭換成別的字（練習模式傳「練習」；2026-12-01）
+function rzShareText(number, marks, solved, label) {
+  var head = (label ? 'Razuru ' + label : number ? 'Razuru #' + number : 'Razuru 試玩') + '　'
            + (solved ? marks.length : 'X') + '/' + RZ_MAX_TRIES;
   return head + '\n' + marks.map(function (k) { return RZ_CLUES[k].emoji; }).join('') + '\n' + RZ_SHARE_URL;
 }
@@ -270,4 +272,46 @@ function rzStaleUnfinished(play, today) {
   var tries = rzCleanTries(play.tries);
   if (!rzNo(play.number) || !tries.length) return null;
   return { day: String(play.day || ''), number: play.number, n: tries.length };
+}
+
+// ── 練習模式（puzzle.html?practice，只有 admin；2026-12-01）──
+// 直接拿題庫（puzzles 文件）的題目來玩，不經排程、不混淆，所以要照排程函式 functions/razuru-core.js 同一套規則轉：
+// 測試逐項比對 buildDay 解出來的內容、unplayable、nameLength
+var RZ_FILES = ['s1', 's2', 's3', 's4'];
+
+// 店名字數：完整店名（含分店名）、不算空白（同 razuru-core.js nameLength）
+function rzNameLength(name) {
+  return Array.from(String(name || '').replace(/\s+/g, '')).length;
+}
+
+// 能不能拿來練習：已通過、4 張照片都有、店家營業中（同 razuru-core.js unplayable 回傳 null 的條件）。
+// 只差一點：還沒開幕的店（營業中＋開幕日在未來）排程函式算能出，這裡不拿來練（建題工具本來就選不到還沒開幕的店）
+function rzPracticeable(p, shops) {
+  if (!p || p.status !== 'approved' || !p.files) return false;
+  if (!RZ_FILES.every(function (k) { return typeof p.files[k] === 'string' && p.files[k]; })) return false;
+  var s = shops.byId[p.shopId];
+  return !!(s && s.active);
+}
+
+// 題庫的題目 → 遊戲用的題目（格式同 puzzle.js decodeDay；練習沒有題號）。urls：{ s1～s4: 下載網址 }
+function rzPracticeDay(p, shop, urls) {
+  var c = p.credit;
+  return {
+    answerId: String(p.shopId),
+    number: null,
+    category: String(p.category || 'other'),
+    img: { s1: String(urls.s1 || ''), s2: String(urls.s2 || ''), s3: String(urls.s3 || ''), s4: String(urls.s4 || '') },
+    hints: { city: String(shop.city || ''), district: String(shop.town || ''), nameLength: rzNameLength(shop.name) },
+    credit: c && !c.anonymous && c.name ? { name: String(c.name), link: String(c.link || '') } : null,
+    revealNote: String(p.revealNote || '')
+  };
+}
+
+// 洗牌（Fisher–Yates，原地打亂、回傳同一個陣列）；rand 平常傳 Math.random，測試傳固定的
+function rzShuffle(arr, rand) {
+  for (var i = arr.length - 1; i > 0; i--) {
+    var j = Math.floor(rand() * (i + 1));
+    var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  }
+  return arr;
 }

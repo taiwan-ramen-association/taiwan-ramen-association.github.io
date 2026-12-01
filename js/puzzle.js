@@ -6,6 +6,8 @@
 //     users/{uid}（perm 不是 all 才讀）、puzzleResults/{uid}（登入時）；算連勝時可能多讀幾天的 puzzleDays（看那天有沒有題目）
 // 寫：puzzleResults/{uid}（登入、正式題）；localStorage razuru_results_v1、razuru_play_v1、razuru_rules_seen_v1
 // GA4：puzzle_view、puzzle_play、puzzle_finish、puzzle_share、shop_page_open（source＝puzzle）、puzzle_login
+// 練習模式（puzzle.html?practice，只有 admin；2026-12-01）：讀題庫 puzzles（status＝approved）＋Storage 照片網址，
+//   不讀今天的題目、不存成績、不存進度、不送 GA
 
 (function () {
   'use strict';
@@ -32,6 +34,10 @@
   const LS_RULES   = 'razuru_rules_seen_v1';     // 看過玩法說明（第一次來才自動打開）
   const SS_LOGIN   = 'razuru_login_from_save';   // 從「登入即可保存」登入：redirect 回來也要送 puzzle_login
 
+  // 練習模式（2026-12-01）：網址帶 ?practice、而且是 admin 才進得去，其他人照常玩今天的題目。
+  // 帶 ?practice 整頁都不送 GA（puzzle.html 開頭連 page_view 都不送），admin 測試不算進數據
+  const PRACTICE = (() => { try { return new URLSearchParams(location.search).has('practice'); } catch (e) { return false; } })();
+
   // 權限等級：同 puzzle-admin.html（對齊 js/auth.js getRoleLevel）；featureFlags 缺 key 一律當 admin（同 firestore.rules flagLevel）
   const ROLE_LEVEL   = { all: 0, viewer: 1, member: 2, director: 3, admin: 4 };
   const MEMBER_ROLES = ['member_individual', 'member_group', 'member_sponsor', 'member_honorary'];
@@ -51,7 +57,10 @@
   function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* 同上 */ } }
   function ssDel(k) { try { sessionStorage.removeItem(k); } catch (e) { /* 同上 */ } }
 
-  function ga(name, params) { if (typeof gtag === 'function') gtag('event', name, params || {}); }
+  function ga(name, params) {
+    if (PRACTICE) return;
+    if (typeof gtag === 'function') gtag('event', name, params || {});
+  }
 
   function toast(msg) {
     const t = $('stampToast');
@@ -78,7 +87,10 @@
     saveFailed: false,   // 會員寫入失敗，先存在這台裝置
     noStorage: false,    // 這台裝置不能存
     selected: null,      // 搜尋清單點選的店
+    practice: false,     // 練習模式（確認是 admin 才會變 true；2026-12-01）
   };
+  // 練習模式的題目：list＝能練習的題目，order＝這一輪的順序（list 的索引），pos＝下一題在 order 的位置，round＝第幾輪
+  const P = { list: [], order: [], pos: 0, round: 1, loading: false, urls: {} };
 
   ga('puzzle_view');
 
@@ -112,6 +124,25 @@
     $('notice').hidden = false;
   }
 
+  // 登入者的身分（users/{uid}.role）：同一個帳號讀過就記住（權限檢查和練習模式共用；2026-12-01 從 passGate 抽出來）
+  let roleCache = null;
+  async function readRole() {
+    if (roleCache && roleCache.uid === S.user.uid) return roleCache.role;
+    const u = await db.collection('users').doc(S.user.uid).get();
+    const role = (u.exists && u.data().role) || 'viewer';
+    roleCache = { uid: S.user.uid, role };
+    return role;
+  }
+  async function isAdminUser() {
+    if (!S.user) return false;
+    try {
+      return (await readRole()) === 'admin';
+    } catch (e) {
+      console.error('[razuru] users', e);
+      return false;
+    }
+  }
+
   // ── 權限：功能權限表「每日猜謎」（featureFlags.dailyPuzzle.perm）。上線前是 admin ──
   async function passGate() {
     const flags = await pFlags;
@@ -127,8 +158,7 @@
     }
     let role = 'viewer';
     try {
-      const u = await db.collection('users').doc(S.user.uid).get();
-      role = (u.exists && u.data().role) || 'viewer';
+      role = await readRole();
     } catch (e) {
       console.error('[razuru] users', e);
       showError('讀取權限失敗');
@@ -162,12 +192,16 @@
   }
   async function run() {
     S.settings = (await pSettings) || {};
+    if (PRACTICE && await isAdminUser()) { await startPractice(); return; }   // 不是 admin 就照常玩今天的題目
     if (!(await passGate())) return;
     S.started = true;
     if (S.user) { S.syncedUid = S.user.uid; await syncDevice(); }
     await loadToday();
   }
   async function onLogin() {
+    if (S.practice) { S.syncedUid = S.user.uid; return; }   // 練習模式不碰成績
+    // 帶 ?practice、先照常玩了今天的題目（權限開放給所有人時）才登入 admin：重新載入，進練習模式
+    if (PRACTICE && await isAdminUser()) { location.reload(); return; }
     S.syncedUid = S.user.uid;
     const moved = await syncDevice();
     if (S.done && S.number) S.stats = await recordResult(S.number, S.tries.length, rzSolved(S.tries, S.answerId));
@@ -217,7 +251,8 @@
     const shops = await pShops;
     if (!shops) { showError('店家資料載入失敗'); return; }
     try {
-      setupGame(day, d, shops);
+      const play = lsGet(LS_PLAY);
+      setupGame(day, decodeDay(day, d), shops, play && play.day === day ? play.tries : []);
     } catch (e) {
       console.error('[razuru] 題目資料', e);
       showError('今天的題目資料有問題');
@@ -244,35 +279,137 @@
     showNotice(`${when}的 #${stale.number} 沒有猜完，已經結束。`);
   }
 
-  function setupGame(day, d, shops) {
+  // puzzleDays 文件 → 遊戲用的題目（解混淆）。練習題用 rzPracticeDay 轉成同樣格式（2026-12-01 從 setupGame 拆出來）
+  function decodeDay(day, d) {
     const img = d.img || {};
     const hints = d.hints || {};
-    const answerId = rzDecode(day, d.a);
-    if (!shops.byId[answerId]) throw new Error('答案不在店家資料裡');
-    const urls = { s1: String(img.s1 || ''), s2: rzDecode(day, img.s2), s3: rzDecode(day, img.s3), s4: rzDecode(day, img.s4) };
-    if (!Object.values(urls).every(u => /^https:\/\//.test(u))) throw new Error('圖片網址不對');
+    return {
+      answerId: rzDecode(day, d.a),
+      number: Number.isInteger(d.number) && d.number > 0 ? d.number : null,   // 試玩日沒有題號
+      category: String(d.category || 'other'),
+      img: { s1: String(img.s1 || ''), s2: rzDecode(day, img.s2), s3: rzDecode(day, img.s3), s4: rzDecode(day, img.s4) },
+      hints: { city: String(hints.city || ''), district: String(hints.district || ''), nameLength: Number(hints.nameLength) || 0 },
+      credit: d.credit && d.credit.name ? { name: String(d.credit.name), link: String(d.credit.link || '') } : null,
+      revealNote: String(d.revealNote || ''),
+    };
+  }
+
+  // 題目放進狀態（每日題、練習題共用）；tries＝之前猜過的（每日題從這台裝置的進度接著玩）。資料不對就丟例外
+  function setupGame(day, q, shops, tries) {
+    if (!shops.byId[q.answerId]) throw new Error('答案不在店家資料裡');
+    if (!Object.values(q.img).every(u => /^https:\/\//.test(u))) throw new Error('圖片網址不對');
     S.day = day;
-    S.number = Number.isInteger(d.number) && d.number > 0 ? d.number : null;   // 試玩日沒有題號
-    S.category = String(d.category || 'other');
-    S.hints = { city: String(hints.city || ''), district: String(hints.district || ''), nameLength: Number(hints.nameLength) || 0 };
-    S.img = urls;
+    S.number = q.number || null;
+    S.category = q.category;
+    S.hints = q.hints;
+    S.img = q.img;
     S.shops = shops;
-    S.answerId = answerId;
-    S.answer = shops.byId[answerId];
-    S.list = rzPlayableList(shops, answerId);
-    S.credit = d.credit && d.credit.name ? { name: String(d.credit.name), link: String(d.credit.link || '') } : null;
-    S.revealNote = String(d.revealNote || '');
-    const play = lsGet(LS_PLAY);
-    S.tries = play && play.day === day ? rzCleanTries(play.tries) : [];
+    S.answerId = q.answerId;
+    S.answer = shops.byId[q.answerId];
+    S.list = rzPlayableList(shops, q.answerId);
+    S.credit = q.credit;
+    S.revealNote = q.revealNote;
+    S.tries = rzCleanTries(tries);
     S.done = rzOver(S.tries, S.answerId);
+    S.selected = null;
+    $('pzImg').removeAttribute('data-key');   // 練習換題時第 1 階照片也要重載（setImage 同一階不重載）
+  }
+
+  // ── 練習模式（puzzle.html?practice，只有 admin；2026-12-01）──
+  // 從題庫抽題：已通過、照片齊全、店家營業中（同排程函式），順序隨機、不重複，抽完再洗牌（第 2 輪起標輪數）。
+  // 不存成績、不存進度（razuru_play_v1 不動）、不送 GA；照片網址用 Storage SDK 取得，只有練習模式才載入。
+  // 只開 admin：題庫文件有出題者帳號、匿名者本名、人物照同意紀錄，規則只給 admin 和出題者讀（daily-puzzle-system.md §四）
+  async function startPractice() {
+    S.started = true;
+    S.practice = true;
+    S.syncedUid = S.user ? S.user.uid : null;   // 練習模式不碰成績，之後登入登出都不用併成績
+    $('practiceBar').hidden = false;
+    showState('<p class="pz-sub">讀取題庫中…</p>');
+    const shops = await pShops;
+    if (!shops) { showError('店家資料載入失敗'); return; }
+    let snap;
+    try {
+      snap = await db.collection('puzzles').where('status', '==', 'approved').get();
+    } catch (e) {
+      console.error('[razuru] 題庫', e);
+      showError('題庫讀取失敗');
+      return;
+    }
+    S.shops = shops;
+    P.list = snap.docs.map(d => Object.assign({}, d.data(), { id: d.id })).filter(p => rzPracticeable(p, shops));
+    if (!P.list.length) {
+      showState('<div class="pz-state-icon">🗂️</div><p><b>題庫沒有可以練習的題目</b></p><p class="pz-sub">要有已通過、店家還在營業的題目。</p>');
+      return;
+    }
+    P.order = rzShuffle(P.list.map((_, i) => i), Math.random);
+    P.pos = 0;
+    await nextPractice();
+    if (!lsGet(LS_RULES)) openRules();
+  }
+
+  // 下一題（公布答案後的「下一題」、上方的「換一題」都走這裡）
+  async function nextPractice() {
+    if (!S.practice || P.loading) return;
+    P.loading = true;
+    try {
+      if (P.pos >= P.order.length) { P.order = rzShuffle(P.list.map((_, i) => i), Math.random); P.pos = 0; P.round++; }
+      const p = P.list[P.order[P.pos++]];
+      try {
+        setupGame(null, rzPracticeDay(p, S.shops.byId[p.shopId], await practiceUrls(p)), S.shops, []);
+      } catch (e) {
+        console.error('[razuru] 練習題讀取失敗', p.id, e);
+        showState(`<div class="pz-state-icon">⚠️</div><p><b>這題讀取失敗</b></p><p class="pz-sub">${esc((e && e.message) || e)}</p>
+          <button type="button" class="login-prompt-btn" data-act="practice-next">換一題</button>`);
+        return;
+      }
+      disarmSkip();
+      input.value = '';
+      sug.hidden = true;
+      guessBtn.disabled = true;
+      showGame();
+      window.scrollTo({ top: 0 });
+    } finally {
+      P.loading = false;
+    }
+  }
+
+  // 練習題的照片網址：Storage SDK 第一次用到才載入；同一題拿過就記住（第 2 輪抽到不用再拿）
+  let storageReady = null;
+  function loadStorage() {
+    if (firebase.storage) return Promise.resolve();
+    if (!storageReady) {
+      storageReady = new Promise((resolve, reject) => {
+        const fail = () => { storageReady = null; reject(new Error('Storage SDK 載入失敗')); };
+        const s = document.createElement('script');
+        s.src = 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js';
+        s.onload = () => (firebase.storage ? resolve() : fail());
+        s.onerror = fail;
+        document.head.appendChild(s);
+      });
+    }
+    return storageReady;
+  }
+  async function practiceUrls(p) {
+    if (!P.urls[p.id]) {
+      await loadStorage();
+      const st = firebase.storage();
+      const list = await Promise.all(RZ_FILES.map(k => st.ref(p.files[k]).getDownloadURL()));
+      P.urls[p.id] = { s1: list[0], s2: list[1], s3: list[2], s4: list[3] };
+    }
+    return P.urls[p.id];
   }
 
   // ── 畫面 ──
   function showGame() {
     $('state').hidden = true;
     $('game').hidden = false;
-    $('pzNo').textContent = S.number ? '#' + S.number : '試玩';
-    $('pzDate').textContent = rzDayLabel(S.day) + (S.number ? '' : '・不記成績');
+    if (S.practice) {
+      $('pzNo').textContent = '練習';
+      $('pzDate').textContent = (P.round > 1 ? `第 ${P.round} 輪・` : '') + `${P.pos}／${P.list.length}・不記成績`;
+    } else {
+      $('pzNo').textContent = S.number ? '#' + S.number : '試玩';
+      $('pzDate').textContent = rzDayLabel(S.day) + (S.number ? '' : '・不記成績');
+    }
     renderBoard();
   }
 
@@ -339,7 +476,12 @@
     $('pzFrame').classList.remove('loading');
     $('pzFrame').classList.add('broken');
   });
-  $('pzImgRetry').addEventListener('click', () => location.reload());   // 進度存在這台裝置，重新整理不會不見
+  $('pzImgRetry').addEventListener('click', () => {
+    if (!S.practice) { location.reload(); return; }   // 每日題：進度存在這台裝置，重新整理不會不見
+    const img = $('pzImg'), key = img.dataset.key;    // 練習：重新整理會重新洗牌，只重載這張
+    img.removeAttribute('data-key');
+    setImage(key);
+  });
 
   // ── 下方搜尋列：只能從清單選店 ──
   const input = $('pzInput'), sug = $('pzSuggest'), guessBtn = $('pzGuess'), skipBtn = $('pzSkip');
@@ -409,7 +551,7 @@
     if (S.done || (id !== null && S.tries.includes(id))) return;
     S.tries = S.tries.concat([id]);
     S.done = rzOver(S.tries, S.answerId);
-    if (!lsSet(LS_PLAY, { day: S.day, number: S.number, tries: S.tries, done: S.done })) S.noStorage = true;
+    if (!S.practice && !lsSet(LS_PLAY, { day: S.day, number: S.number, tries: S.tries, done: S.done })) S.noStorage = true;   // 練習不存進度
     if (S.tries.length === 1) ga('puzzle_play', { puzzle_number: gaNo() });
     S.selected = null;
     input.value = '';
@@ -468,7 +610,12 @@
     $('rvGrid').textContent = rzMarks(S.tries, S.shops.byId, a).map(k => RZ_CLUES[k].emoji).join('');
     renderStats();
     renderSave();
-    startCountdown($('rvNext'));
+    if (S.practice) {   // 練習：沒有倒數，換成「下一題」
+      clearInterval(tick);
+      $('rvNext').innerHTML = '<button type="button" class="login-prompt-btn" data-act="practice-next">下一題</button>';
+    } else {
+      startCountdown($('rvNext'));
+    }
   }
   $('rvLinks').addEventListener('click', e => {
     if (e.target.closest('.link-shop')) ga('shop_page_open', { shop_id: S.answer.id, shop_name: S.answer.name, source: 'puzzle' });
@@ -476,6 +623,7 @@
 
   function renderStats() {
     const box = $('rvStats');
+    if (S.practice) { box.innerHTML = '<p class="pz-stats-note">練習模式不記成績、不送 GA。</p>'; return; }
     if (!S.number) { box.innerHTML = '<p class="pz-stats-note">試玩期間不記成績、不算連勝。</p>'; return; }
     const s = S.stats;
     if (!s) { box.innerHTML = '<p class="pz-stats-note">成績讀取中…</p>'; return; }
@@ -500,7 +648,7 @@
 
   // ── 分享：手機（觸控螢幕）用系統分享選單，電腦複製到剪貼簿（規格 §三「分享」）──
   $('rvShare').addEventListener('click', async () => {
-    const text = rzShareText(S.number, rzMarks(S.tries, S.shops.byId, S.answer), rzSolved(S.tries, S.answerId));
+    const text = rzShareText(S.number, rzMarks(S.tries, S.shops.byId, S.answer), rzSolved(S.tries, S.answerId), S.practice ? '練習' : '');
     if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
       try {
         await navigator.share({ text });
@@ -575,6 +723,7 @@
     if (b.dataset.act === 'reload') location.reload();
     else if (b.dataset.act === 'login') signIn(false);
     else if (b.dataset.act === 'save-login') signIn(true);
+    else if (b.dataset.act === 'practice-next') nextPractice();
   });
 
   // ── 登入（同 shop.html：直接跳 Google；加到主畫面的 App 用 redirect；popup 被擋改 redirect）──
