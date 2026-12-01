@@ -217,24 +217,24 @@
     <h2>3. 馬賽克難度</h2>
     <div class="ctrl">
       <label for="c1">第 1 階格子數</label>
-      <input type="range" id="c1" min="4" max="40" value="8">
-      <span class="val" id="v1">8 格</span>
+      <input type="range" id="c1" min="4" max="40" value="12">
+      <span class="val" id="v1">12 格</span>
     </div>
     <div class="ctrl">
       <label for="c2">第 2 階格子數</label>
-      <input type="range" id="c2" min="4" max="60" value="14">
-      <span class="val" id="v2">14 格</span>
+      <input type="range" id="c2" min="4" max="60" value="24">
+      <span class="val" id="v2">24 格</span>
     </div>
     <div class="ctrl">
       <label for="c3">第 3 階格子數</label>
-      <input type="range" id="c3" min="4" max="90" value="24">
-      <span class="val" id="v3">24 格</span>
+      <input type="range" id="c3" min="4" max="90" value="48">
+      <span class="val" id="v3">48 格</span>
     </div>
     <div id="orderWarn" class="warn" style="display:none">格子數要一階比一階多（第 1 階 &lt; 第 2 階 &lt; 第 3 階）。</div>
     <div id="stages" class="stages"></div>
     <div id="stagesEmpty" class="empty">尚未選照片</div>
     <div class="hint-note" id="hintNote">
-      格子數是<strong>橫向格子數</strong>，同一組設定在不同尺寸的照片上難度一致。第 4 階是清晰原圖；第 5 階加縣市、第 6 階再加鄉鎮市區與店名字數，由店家資料自動帶出。
+      格子數是<strong>照片短邊切幾格</strong>，直的、橫的、大小不同的照片，同一組設定難度一致。建議每階約 ×2（預設 12／24／48）：第 1 階看得出碗和顏色、第 2 階看得出配料位置、第 3 階接近清楚。第 4 階是清晰原圖；第 5 階加縣市、第 6 階再加鄉鎮市區與店名字數，由店家資料自動帶出。
       <div id="hintShop" style="margin-top:6px"></div>
     </div>
   </div>
@@ -579,18 +579,21 @@ $('shopSearch').addEventListener('input', () => {
   }));
 });
 
-// ── 3. 馬賽克：縮到 cols 格寬再用最近鄰放大回去（沿用 game-admin.html）──────────
-function pixelate(img, outW, outH, cols) {
+// ── 3. 馬賽克：縮成小格再用最近鄰放大回去（沿用 game-admin.html）──────────
+// n＝短邊切幾格（2026-12-01 起；之前是橫向切幾格，橫照片會比直照片糊。直的、方的照片兩種算法結果一樣）
+// 同 admin-bundle.js pzGrid／pzPixelate（後台重調用）
+function pixelate(img, outW, outH, n) {
   const canvas = document.createElement('canvas');
   canvas.width = outW; canvas.height = outH;
   const ctx = canvas.getContext('2d');
 
-  if (!cols) {
+  if (!n) {
     ctx.drawImage(img, 0, 0, outW, outH);
     return canvas;
   }
 
-  const rows = Math.max(1, Math.round(cols * outH / outW));
+  const cols = outW > outH ? Math.max(1, Math.round(n * outW / outH)) : n;
+  const rows = outW > outH ? n : Math.max(1, Math.round(n * outH / outW));
   const small = document.createElement('canvas');
   small.width = cols; small.height = rows;
   small.getContext('2d').drawImage(img, 0, 0, cols, rows);
@@ -764,7 +767,8 @@ async function submitPuzzle() {
     consent: cat === 'people'
       ? { person: $('cPerson').value.trim(), date: $('cDate').value, method: $('cMethod').value, scope: $('cScope').value }
       : null,
-    mosaic: { c1: +$('c1').value, c2: +$('c2').value, c3: +$('c3').value, maxPx: MAX_PX, ver: 1 },
+    // axis：格子數算短邊（2026-12-01 起；沒有這欄的舊題目是橫向格子數）
+    mosaic: { c1: +$('c1').value, c2: +$('c2').value, c3: +$('c3').value, axis: 'short', maxPx: MAX_PX, ver: 1 },
     files,
   };
 
@@ -848,7 +852,7 @@ function resetForm() {
   selectShop(null);
   document.querySelectorAll('input[name=cat]').forEach(el => { el.checked = false; });
   ['revealNote', 'cPerson', 'cDate', 'cMethod', 'cScope'].forEach(id => { $(id).value = ''; });
-  [['c1', 8], ['c2', 14], ['c3', 24]].forEach(([id, v]) => {
+  [['c1', 12], ['c2', 24], ['c3', 48]].forEach(([id, v]) => {   // 預設同上面滑桿的 value（2026-12-01 從 8／14／24 改）
     $(id).value = v;
     $('v' + id.slice(1)).textContent = v + ' 格';
   });
