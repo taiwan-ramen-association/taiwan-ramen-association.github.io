@@ -358,7 +358,7 @@ async function rzComputeStats(results, prev, isRest) {
   out.lastSolved = solvedNums.length ? Math.max.apply(null, solvedNums) : null;
   return out;
 }
-// 寫進 puzzleResults/{uid} 的欄位（＝firestore.rules validPuzzleResults 的白名單；updatedAt 由 puzzle.js 加伺服器時間）
+// 寫進 puzzleResults/{uid} 的欄位（＝firestore.rules validPuzzleResults 的白名單；updatedAt 由 js/razuru.js 加伺服器時間）
 function rzStatsDoc(s) {
   return {
     results: s.results, streak: s.streak, maxStreak: s.maxStreak,
@@ -367,7 +367,7 @@ function rzStatsDoc(s) {
   };
 }
 // razuru_play_v1（進行中這一題）過了一天：有猜過、沒結束的正式題 → 回 { day, number, n }，
-// 由 puzzle.js 記成沒猜中（連勝歸零、連續遊玩照算）；不用補記回 null
+// 由 js/razuru.js 記成沒猜中（連勝歸零、連續遊玩照算）；不用補記回 null
 function rzStaleUnfinished(play, today) {
   if (!play || typeof play !== 'object' || play.day === today || play.done) return null;
   var tries = rzCleanTries(play.tries);
@@ -399,7 +399,7 @@ function rzPracticeable(p, shops) {
 // 題目的順序種子：題庫的題目在 tiles.seed，幹部題組的一題在 seed
 function rzSeedOf(p) { return rzSeed(p && p.tiles ? p.tiles.seed : p && p.seed); }
 
-// 題庫的題目 → 遊戲用的題目（格式同 puzzle.js decodeDay；練習沒有題號）。urls：{ s4、t0～t8: 下載網址 }
+// 題庫的題目 → 遊戲用的題目（格式同 js/razuru.js 的 decodeDay；練習沒有題號）。urls：{ s4、t0～t8: 下載網址 }
 // 幹部練習題組的一題（rzPracticeItem 產生的）也能直接丟進來：credit 已經是公開署名或 null
 function rzPracticeDay(p, shop, urls) {
   return {
@@ -469,7 +469,7 @@ function rzPracticeSig(list) {
   return list.length + '-' + ('0000000' + h.toString(16)).slice(-8);
 }
 
-// 寫進 puzzlePractice/current 的內容（updatedAt 由 puzzle.js 加伺服器時間）；欄位要跟 firestore.rules 的白名單一致（測試比對）
+// 寫進 puzzlePractice/current 的內容（updatedAt 由 js/razuru.js 加伺服器時間）；欄位要跟 firestore.rules 的白名單一致（測試比對）
 function rzPracticeSetDoc(items, sig) {
   return { items: items, count: items.length, sig: String(sig || '') };
 }
