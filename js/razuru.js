@@ -10,6 +10,7 @@
 // 讀：meta/puzzleSettings（上線日、分類文字）、puzzleDays/{今天}、users/{uid}（finder 還不知道身分時才讀）、
 //     puzzleResults/{uid}（登入時）；算連勝時可能多讀幾天的 puzzleDays（看那天有沒有題目）
 // 寫：puzzleResults/{uid}（登入、正式題）；localStorage razuru_results_v1、razuru_play_v1、razuru_rules_seen_v1
+// 獎章：成績存進帳號後叫 finder 的 badgesOnAction('puzzle')（js/badges.js；Razuru 連勝、遊玩，2026-12-02）
 // GA4：puzzle_view、puzzle_play、puzzle_finish、puzzle_share、shop_page_open（source＝puzzle）、puzzle_login
 //     （打開面板的 razuru_open 在 finder.html 送）
 // 練習模式（finder.html?page=razuru&practice，幹部以上；2026-12-01）：不讀今天的題目、不存成績、不存進度、不送 GA。
@@ -1396,8 +1397,16 @@
     const snap = await resultsRef().get();
     return (snap.exists && rzCleanStats(snap.data())) || rzEmptyStats();
   }
-  function writeAccount(stats) {
-    return resultsRef().set(Object.assign(rzStatsDoc(stats), { updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
+  // 存好才重算獎章（2026-12-02）：晚 1.5 秒，先讓玩家看到答案；登入時「搬裝置成績＋補記今天」連著寫只算一次。
+  // 設定裡沒有 Razuru 獎章時 badgesOnAction 不會多讀（js/badges.js）
+  let badgeTimer = 0;
+  async function writeAccount(stats) {
+    await resultsRef().set(Object.assign(rzStatsDoc(stats), { updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
+    if (typeof badgesOnAction !== 'function') return;
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(() => {
+      try { badgesOnAction('puzzle'); } catch (e) { console.error('[razuru] 獎章', e); }
+    }, 1500);
   }
 
   // 記一題成績，回傳最新成績（顯示用）。試玩日沒有題號，不記。

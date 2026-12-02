@@ -5,7 +5,7 @@
 // 提供全域變數：
 //   BADGE_DEFAULT_CONFIG
 // 提供全域函式：
-//   badgeMergeConfig, badgeChallengeConfig, badgeCompute,
+//   badgeMergeConfig, badgeChallengeConfig, badgeCompute, badgePuzzleStats,
 //   badgeTierName, badgeTitleText, badgeAutoFeatured, badgeNewSince, badgePointsAt
 
 // 預設設定：Firestore meta/achievementConfig 不存在、或缺某個欄位時用這份
@@ -102,6 +102,21 @@ function _badgeTier(value, thresholds) {
   return thresholds.filter(t => value >= t).length;
 }
 
+// Razuru 獎章（2026-12-02）：puzzleResults/{uid} 文件 → 最長連勝 maxStreak、玩過的題數 plays（results 的筆數，
+// key 是正整數題號才算；猜中、沒猜中都算）。前台 badges.js、後台「重算等級」共用，兩邊數法才會一樣
+function badgePuzzleStats(doc) {
+  const d = (doc && typeof doc === 'object') ? doc : {};
+  const r = (d.results && typeof d.results === 'object') ? d.results : {};
+  const ms = Number(d.maxStreak);
+  return {
+    maxStreak: Number.isInteger(ms) && ms > 0 ? ms : 0,
+    plays: Object.keys(r).filter(k => /^[1-9]\d*$/.test(k) && r[k] && typeof r[k] === 'object').length,
+  };
+}
+
+// 拿到才出現、沒拿到不列灰色 0/1 的來源：職人（要勾「從業過」）、Razuru 出題（一般會員不能出題）
+const BADGE_HIDE_UNTIL_EARNED = ['craftsman', 'puzzle_made'];
+
 // 點數累加：拿到金級＝銅＋銀＋金；活動類再乘倍數
 function _badgePoints(tier, cfg, activity) {
   let p = 0;
@@ -118,6 +133,7 @@ function _badgePoints(tier, cfg, activity) {
 //   pending    ｛cid: true｝有投稿在審核中（選填，前台顯示「審核中」用）
 //   reviews, menus  評論篇數、菜單張數
 //   crafts     ｛shopId: 'confirmed'|'rejected'｝職人確認結果
+//   puzzle     { maxStreak, plays, made }：Razuru 最長連勝、玩過的題數（badgePuzzleStats）、出題通過的題數（選填，2026-12-02）
 // 回傳 { list, points, level, stats }；list 每一筆是一枚獎章（含還沒拿到的，tier 0）
 function badgeCompute(input) {
   const cfg      = input.config || badgeMergeConfig(null);
@@ -126,6 +142,7 @@ function badgeCompute(input) {
   const progress = input.progress || {};
   const pending  = input.pending || {};
   const crafts   = input.crafts || {};
+  const puzzle   = input.puzzle || {};
 
   // 踩點：值 ≥1 才算（1＝吃過、2–10＝吃過 N 次、20＝從業過；0／0.2 是舊資料＝沒踩點），同 conqueredCount
   const stampIds = Object.keys(stamps).filter(id => Number(stamps[id]) >= 1);
@@ -172,6 +189,9 @@ function badgeCompute(input) {
       case 'menus':     value = Number(input.menus) || 0; break;
       case 'reviews':   value = Number(input.reviews) || 0; break;
       case 'craftsman': value = workIds.length; break;
+      case 'puzzle_streak': value = Number(puzzle.maxStreak) || 0; break;   // 最長連勝：斷了不會掉級
+      case 'puzzle_plays':  value = Number(puzzle.plays) || 0; break;
+      case 'puzzle_made':   value = Number(puzzle.made) || 0; break;        // 審核通過、還在題庫裡的（下架的不算）
       default: return;   // 不認得的來源（打錯字、或新來源還沒寫程式）→ 不顯示
     }
     const tier = _badgeTier(value, def.thresholds);
@@ -183,7 +203,7 @@ function badgeCompute(input) {
       value, thresholds: def.thresholds, tierNames: def.tierNames, tier,
       activity, points: _badgePoints(tier, cfg, activity),
       shops: def.source === 'craftsman' ? workIds.slice() : null,   // 本人勾的「從業過」店家（只給本人看）
-      hideUntilEarned: def.source === 'craftsman',                  // 職人拿到才出現，不列灰色 0/1
+      hideUntilEarned: BADGE_HIDE_UNTIL_EARNED.includes(def.source), // 職人、Razuru 出題拿到才出現，不列灰色 0/1
     });
     // 職人：admin 確認過、而且現在仍勾「從業過」的店，每家一枚「曾於〇〇服務」
     if (def.source === 'craftsman') {

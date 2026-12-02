@@ -6,7 +6,7 @@
 //   db, auth, stampMap, ALL_DATA, NON_ACTIVE_DATA, currentDisplayName, BADGE_CARD_THEMES,
 //   _chChallenges, _chUserProgress, _chPendingTaskIds, _chProgressUid, _dataLoaded
 // 依賴全域函式：
-//   badgeMergeConfig, badgeCompute, badgeTierName, badgeTitleText, badgeAutoFeatured, badgeNewSince, badgePointsAt, badgeCardRender,
+//   badgeMergeConfig, badgeCompute, badgePuzzleStats, badgeTierName, badgeTitleText, badgeAutoFeatured, badgeNewSince, badgePointsAt, badgeCardRender,
 //   canView, canUse, escapeHtml, showStampToast, showAccessToast, openPrivacyModal, _onDataLoaded, _onBdAnimDone
 // 提供全域函式：
 //   badgesSetUser, badgesRefresh, badgesOpenPanel, badgesClosePanel, badgesOnAction
@@ -20,7 +20,7 @@ let _bdgConfig     = null;    // 合併後的設定（meta/achievementConfig＋�
 let _bdgConfigLoad = null;    // 設定讀取中的 Promise（整個 session 只讀一次）
 let _bdgUid        = null;
 let _bdgUserData   = {};      // users/{uid}：badgeTitle、badgeFeatured、avatarUrl
-let _bdgCounts     = null;    // { reviews, menus, crafts }：這個帳號的評論數、菜單數、職人確認結果
+let _bdgCounts     = null;    // { reviews, menus, crafts, puzzle }：這個帳號的評論數、菜單數、職人確認結果、Razuru 成績
 let _bdgCountsSeq  = 0;       // 計數載入序號：只讓最後一次請求寫入
 let _bdgResult     = null;    // 最近一次 badgeCompute 的結果
 let _bdgShopIdx    = null;    // shopId → data.json 那一列（ALL_DATA＋NON_ACTIVE_DATA，含歇業店）
@@ -78,10 +78,25 @@ function _bdgLoadCounts() {
         .then(s => { const m = {}; s.forEach(d => { const x = d.data(); if (x.shopId) m[x.shopId] = x.status; }); return m; })
         .catch(e => { ok = false; console.warn('[badges] 職人確認讀取失敗', e); return {}; })
     : Promise.resolve({});
-  return Promise.all([countOf('reviews', maxOf('reviews')), countOf('menus', maxOf('menus')), crafts])
-    .then(([reviews, menus, cr]) => {
+  // Razuru（2026-12-02）：設定裡有這些來源才讀，沒有就一次都不多讀。連勝、遊玩讀本人的 puzzleResults 1 筆；
+  // 出題數用 count 查詢（規則准出題者查自己的題目；SDK 沒有 count 就照評論的做法查到最高門檻為止）
+  const has = src => cfg.badges.some(b => b.source === src);
+  const results = (has('puzzle_streak') || has('puzzle_plays'))
+    ? db.collection('puzzleResults').doc(uid).get()
+        .then(s => badgePuzzleStats(s.exists ? s.data() : null))
+        .catch(e => { ok = false; console.warn('[badges] Razuru 成績讀取失敗', e); return badgePuzzleStats(null); })
+    : Promise.resolve(badgePuzzleStats(null));
+  const madeQ = has('puzzle_made') ? db.collection('puzzles').where('createdBy', '==', uid).where('status', '==', 'approved') : null;
+  const made = madeQ
+    ? (typeof madeQ.count === 'function'
+        ? madeQ.count().get().then(s => Number(s.data().count) || 0)
+        : madeQ.limit(maxOf('puzzle_made')).get().then(s => s.size))
+        .catch(e => { ok = false; console.warn('[badges] Razuru 出題數讀取失敗', e); return 0; })
+    : Promise.resolve(0);
+  return Promise.all([countOf('reviews', maxOf('reviews')), countOf('menus', maxOf('menus')), crafts, results, made])
+    .then(([reviews, menus, cr, pr, pm]) => {
       if (seq !== _bdgCountsSeq || uid !== _bdgUid) return;   // 換帳號、或有更新的請求
-      _bdgCounts = { reviews, menus, crafts: cr, ok };
+      _bdgCounts = { reviews, menus, crafts: cr, puzzle: { maxStreak: pr.maxStreak, plays: pr.plays, made: pm }, ok };
     });
 }
 
@@ -112,6 +127,7 @@ function _bdgCompute() {
     reviews:    _bdgCounts ? _bdgCounts.reviews : 0,
     menus:      _bdgCounts ? _bdgCounts.menus : 0,
     crafts:     _bdgCounts ? _bdgCounts.crafts : {},
+    puzzle:     (_bdgCounts && _bdgCounts.puzzle) || {},
   });
   return _bdgResult;
 }
@@ -326,11 +342,14 @@ function _bdgWriteSeen(seen) {
     .catch(e => console.warn('[badges] badgeSeen 寫入失敗', e));
 }
 
-// 自己操作達標當場跳（規格 §六）：踩點（stamps.js）、評論（reviews.js）、上傳菜單（menus.js）成功後呼叫。
-// 評論、菜單要重查張數；踩點已經在 stampMap 裡，直接重算
+// 自己操作達標當場跳（規格 §六）：踩點（stamps.js）、評論（reviews.js）、上傳菜單（menus.js）、
+// Razuru 成績存進帳號（razuru.js，kind 'puzzle'，2026-12-02）成功後呼叫。
+// 評論、菜單、Razuru 要重查；踩點已經在 stampMap 裡，直接重算
 function badgesOnAction(kind) {
   if (!_bdgUid || !canView('badges')) return;
-  badgesRefresh({ reload: kind === 'review' || kind === 'menu' });
+  // Razuru：設定裡沒有 Razuru 獎章就不重查（不然每玩完一題都多查一次評論、菜單數）
+  if (kind === 'puzzle' && _bdgConfig && !_bdgConfig.badges.some(b => String(b.source).startsWith('puzzle_'))) return;
+  badgesRefresh({ reload: kind === 'review' || kind === 'menu' || kind === 'puzzle' });
 }
 
 function _bdgPopupOpen() {
@@ -402,6 +421,9 @@ const BDG_EARN_TEXT = {
   menus:     n => `上傳 ${n} 張菜單`,
   reviews:   n => `寫了 ${n} 篇評論`,
   craftsman: () => '標記「從業過」的店家',
+  puzzle_streak: n => `Razuru 連勝 ${n} 天`,
+  puzzle_plays:  n => `Razuru 玩了 ${n} 題`,
+  puzzle_made:   n => `Razuru 出題通過 ${n} 題`,
 };
 
 function _bdgEarnLine(b) {
@@ -502,7 +524,7 @@ function _bdgRenderStrip() {
   const nextEvent = visible.find(b => b.kind === 'event' && b.status === 'active' && b.tier === 0);
   let coins, title = '🎖️ 我的獎章', sub;
   if (!_bdgUid) {
-    const samples = _bdgConfig.badges.filter(d => d.source !== 'craftsman').slice(0, 4);
+    const samples = _bdgConfig.badges.filter(d => d.source !== 'craftsman' && d.source !== 'puzzle_made').slice(0, 4);   // 拿到才出現的不當範例
     coins = samples.map((d, i) => _bdgCoin({ icon: d.icon, image: d.image, tier: 4 - i }, 30)).join('');
     title = '🎖️ 拉麵獎章';
     sub = '登入就能開始收集拉麵獎章';
@@ -623,6 +645,13 @@ function _bdgRenderPanel() {
 }
 
 // ── 詳細資訊（點獎章）────────────────────────────────────────────────────────
+// Razuru 獎章怎麼算（2026-12-02；規格 daily-puzzle-system.md §三）
+const BDG_PUZZLE_NOTE = {
+  puzzle_streak: '算最長的連勝紀錄，斷了也不會掉級；休息日、下架的日子不算中斷',
+  puzzle_plays:  '每天的題目玩完一題算一題，猜中、沒猜中都算',
+  puzzle_made:   '審核通過、還在題庫裡的題目才算',
+};
+
 function _bdgDetailHtml(b) {
   const cfg = _bdgConfig;
   const u = b.unit ? ' ' + b.unit : '';
@@ -657,6 +686,7 @@ function _bdgDetailHtml(b) {
     notes.push('經協會確認後，會另外出現「曾於〇〇服務」獎章');
   }
   if (b.kind === 'craft') notes.push('經協會確認');
+  if (b.kind === 'fixed' && BDG_PUZZLE_NOTE[b.source]) notes.push(BDG_PUZZLE_NOTE[b.source]);
   if (b.tier > 0) notes.push(`點數 +${b.points}` + (b.activity ? `（活動獎章 ×${cfg.activityMultiplier}）` : ''));
 
   // 級別表：已拿到的級是按鈕，點了改掛那一級的稱號（_bdgSetTitleTier）；正在用的那一級標「使用中」
