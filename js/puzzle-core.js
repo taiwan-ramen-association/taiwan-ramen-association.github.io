@@ -174,7 +174,7 @@ function rzCleanTries(tries) {
 }
 // ── 3×3 拼圖（2026-12-01 起取代馬賽克；daily-puzzle-system.md §三、puzzle-schema.md §一）──
 // 照片正中央的正方形切成 3×3 共 9 塊，位置 0～8：0＝左上、1＝上中、2＝右上 … 8＝右下（檔案 t0～t8）。
-// 每題的順序由亂數種子 tiles.seed 決定：同一個 seed 永遠同一個結果，所有人看到的一樣；審題「重抽」＝換 seed。
+// 每題的順序由亂數種子 tiles.seed 決定：同一個 seed 永遠同一個結果，所有人看到的一樣；建題、審題「指定第 1 塊」＝換 seed。
 //   第 1 階：order[0] 一塊滿版
 //   第 2 階：order[0..3] 排成 2×2
 //   第 3 階：9 塊打亂，order[k] 放在 RZ_S3_SLOTS[k]（第 2 階那 4 塊縮到左上 2×2，新的 5 塊補右邊一排和最下面一排），每塊都不在原位
@@ -192,7 +192,7 @@ var RZ_TILE_MIN_PX = 300;       // 小於這個，建題工具提醒「第 1 階
 
 // 亂數種子：整數 0～RZ_SEED_MAX；其他一律當成沒有（null）
 function rzSeed(v) { return Number.isInteger(v) && v >= 0 && v <= RZ_SEED_MAX ? v : null; }
-// 新的種子（建題、重抽）
+// 新的種子（建題；指定第 1 塊時一直抽到第 1 塊對了為止）
 function rzNewSeed() { return Math.floor(Math.random() * (RZ_SEED_MAX + 1)); }
 // 種子 → 0～1 的亂數（mulberry32，同混淆金鑰流）
 function rzSeededRand(seed) {

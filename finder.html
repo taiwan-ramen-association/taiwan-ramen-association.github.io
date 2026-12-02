@@ -2183,7 +2183,7 @@
   .rz-head-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .rz-rules-btn {
     flex-shrink: 0; border: 1px solid var(--line); background: none; border-radius: 8px;
-    padding: 4px 10px; font-size: 12px; color: var(--stone); cursor: pointer; font-family: inherit;
+    padding: 4px 10px; font-size: 12px; color: var(--stone); cursor: pointer; font-family: inherit; text-decoration: none;
   }
   .rz-rules-btn:hover { color: var(--red); border-color: var(--red); }
   /* 第一次打開時的載入畫面（進度條沿用深連結遮罩的 .dl-*）：蓋住頁首以下，載入中不能捲 */
@@ -4615,6 +4615,7 @@ function _rzEnsurePanel() {
       <div class="rz-head">
         <button type="button" class="rz-back" id="rzBack" aria-label="返回">${icHtml('chevron-left')}</button>
         <span class="rz-head-title">Razuru 每日拉麵猜謎</span>
+        <a class="rz-rules-btn" id="pzMakeBtn" href="puzzle-admin.html" hidden>出題</a>
         <button type="button" class="rz-rules-btn" id="pzRulesBtn" hidden>玩法</button>
       </div>
       <div class="rz-load" role="status" aria-live="polite">

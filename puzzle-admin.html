@@ -169,6 +169,15 @@
   }
   .btn:disabled { background: #cdc2b2; cursor: default; }
   .btn.ghost { background: #fff; color: #1a1209; border: 1px solid #e8e0d4; }
+
+  /* 「第 1 階先給」九宮格（2026-12-02，取代「重抽順序」）：目前第 1 階那塊加紅框，左上不能選 */
+  .pick { display: grid; grid-template-columns: repeat(3, 44px); gap: 3px; flex-shrink: 0; }
+  .pick[hidden] { display: none; }
+  .pick button { width: 44px; height: 44px; padding: 0; border: 2px solid transparent; border-radius: 7px;
+    background: #f3eee6; cursor: pointer; overflow: hidden; }
+  .pick button img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pick button.on { border-color: #b3261e; }
+  .pick button:disabled { opacity: .35; cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -211,11 +220,14 @@
     <h2>3. 拼圖預覽</h2>
     <p class="note" style="margin-top:0; margin-bottom:10px">
       照片<strong>正中央的正方形</strong>切成 3×3 共 9 塊，一階一階給玩家看：第 1 階 1 塊 → 第 2 階 4 塊 → 第 3 階 9 塊打亂 → 第 4 階 5 塊歸位（綠框）→ 第 5 階拼好 → 第 6 階完整照片。
-      哪一塊先出來是隨機的；第 1 階那塊看不出東西（例如只有桌面）或一眼就認得出來，就按「重抽順序」。審題時管理員也可以重抽。點縮圖可以放大看。
+      第 1 階先給哪一塊：一開始是隨機的，在下面的九宮格點一塊就換成那塊（左上那塊不能選）。挑看得出一點線索、又不會一眼就認出店的；只拍到桌面或碗邊的不要。審題時管理員也可以改。點縮圖可以放大看。
     </p>
     <div class="btn-row" style="margin-top:0; margin-bottom:6px; align-items:center">
-      <button class="btn ghost" id="rerollBtn" disabled>🔀 重抽順序</button>
-      <span class="note" id="tileInfo" style="margin-top:0"></span>
+      <div class="pick" id="pickGrid" hidden></div>
+      <div>
+        <div class="note" id="pickNote" style="margin-top:0" hidden>👈 第 1 階先給紅框那塊，點別塊就換</div>
+        <div class="note" id="tileInfo" style="margin-top:0"></div>
+      </div>
     </div>
     <div id="tileWarn" class="warn" style="display:none"></div>
     <div id="stages" class="stages"></div>
@@ -460,7 +472,7 @@ async function loadCredit() {
 
 // ── 1. 照片 ─────────────────────────────────────────────────────────────────
 // 2026-12-01 起 3×3 拼圖取代馬賽克：s4＝完整照片（長邊 1200）、t0～t8＝照片正中央的正方形切 9 塊（每塊最多 RZ_TILE_PX）。
-// 打亂的順序只存種子 tiles.seed（js/puzzle-core.js rzDeal），重抽只換種子、不用重傳圖
+// 打亂的順序只存種子 tiles.seed（js/puzzle-core.js rzDeal），指定第 1 塊只換種子、不用重傳圖
 const MAX_PX    = 1200;          // 完整照片 s4 的長邊（固定）
 const MAX_BYTES = 300 * 1024;    // storage.rules：每張 < 300 KB
 const MIN_TILE  = 100;           // firestore.rules validPuzzleTiles：每塊至少 100 px（照片短邊 300 px）
@@ -483,7 +495,7 @@ function loadFile(file) {
   img.onload = () => {
     URL.revokeObjectURL(url);
     _srcImg = img;
-    _seed   = rerollSeed(null);
+    _seed   = rzNewSeed();   // 第 1 塊先隨機，出題者再到「拼圖預覽」的九宮格挑
     $('dropLabel').textContent = `✓ ${file.name}（${img.naturalWidth}×${img.naturalHeight}）— 點擊更換`;
     render();
     findNearby(file);
@@ -580,14 +592,17 @@ function drawScaled(img, sx, sy, sw, sh, outW, outH) {
   return canvas;
 }
 
-// 重抽：換一個種子，而且第 1 階那塊一定換（只換到後面幾塊的話，畫面看起來像沒反應）
-function rerollSeed(prev) {
-  const first = prev === null ? -1 : rzDeal(prev).order[0];
-  for (let i = 0; i < 50; i++) {
+// 指定第 1 塊（2026-12-02，取代「重抽順序」；後台 admin-bundle.js pzPickSeed 同規則）：找一個第 1 階是 want 那塊的種子。
+// want：0～8（0＝左上 … 8＝右下）。左上不能選：第 3 階打亂時第 1 塊放在左上那格，左上那塊會剛好在原位（rzDeal 不准）；
+// 其他 8 塊各 1/8，平均試 8 次就有。點目前那塊、不能選、找不到（實際上不會）都回 cur
+function pickSeed(want, cur) {
+  if (!Number.isInteger(want) || want < 1 || want > 8) return cur;
+  if (rzSeed(cur) !== null && rzDeal(cur).order[0] === want) return cur;
+  for (let i = 0; i < 500; i++) {
     const s = rzNewSeed();
-    if (rzDeal(s).order[0] !== first) return s;
+    if (rzDeal(s).order[0] === want) return s;
   }
-  return rzNewSeed();
+  return cur;
 }
 
 const toBlob = (canvas, type, q) => new Promise(res => canvas.toBlob(res, type, q));
@@ -610,7 +625,8 @@ async function encode(canvas) {
 function clearPreview(msg) {
   Object.values(_urls).forEach(u => URL.revokeObjectURL(u));
   _urls = {}; _blobs = {}; _px = 0;
-  $('rerollBtn').disabled = true;
+  $('pickGrid').hidden = $('pickNote').hidden = true;
+  $('pickGrid').innerHTML = '';
   $('tileInfo').textContent = '';
   $('tileWarn').style.display = 'none';
   $('stages').innerHTML = '';
@@ -657,7 +673,6 @@ async function render() {
   if (big.length) warn.push(`${big.map(fileLabel).join('、')}壓縮後還是超過 300 KB，換一張試試。`);
   $('tileWarn').innerHTML = warn.map(esc).join('<br>');
   $('tileWarn').style.display = warn.length ? 'block' : 'none';
-  $('rerollBtn').disabled = false;
   drawStages();
   formChanged();
 }
@@ -692,11 +707,22 @@ function drawStages() {
     $('lbCap').textContent = `第 ${b.dataset.n} 階・${STAGE_DESC[b.dataset.n]}`;
     $('lightbox').classList.add('open');
   }));
+  drawPick();
 }
 
-$('rerollBtn').addEventListener('click', () => {
-  if (!_urls.s4) return;
-  _seed = rerollSeed(_seed);
+// 「第 1 階先給」九宮格：9 塊照原位排，目前第 1 階那塊加紅框；左上不能選（見 pickSeed）
+function drawPick() {
+  const first = rzDeal(_seed).order[0];
+  $('pickGrid').innerHTML = RZ_TILE_KEYS.map((k, i) => `<button type="button" data-pick="${i}"${i === first ? ' class="on"' : ''}`
+    + (i === 0 ? ' disabled title="左上這塊不能當第 1 塊（第 3 階打亂時會剛好在原位）"' : ` title="第 1 階先給${TILE_NAMES[i]}這塊" aria-pressed="${i === first}"`)
+    + `><img src="${_urls[k]}" alt="${TILE_NAMES[i]}"></button>`).join('');
+  $('pickGrid').hidden = $('pickNote').hidden = false;
+}
+
+$('pickGrid').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-pick]');
+  if (!b || b.disabled || !_urls.s4) return;
+  _seed = pickSeed(Number(b.dataset.pick), _seed);
   drawStages();
   formChanged();
 });

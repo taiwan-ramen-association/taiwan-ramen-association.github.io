@@ -329,11 +329,30 @@
     if (moved) toast('✓ 成績已存到帳號');
   }
 
+  // 「出題」按鈕（面板頁首「玩法」左邊，2026-12-02）：連到建題工具。誰看得到照後台功能權限「建題工具」那列的 vis
+  // （featureFlags.puzzleCreator，缺 key 當 admin）；真的能不能送出題目由建題工具和 firestore.rules 看 perm。登入狀態一變就重算
+  let makeSeq = 0;
+  async function updateMakeBtn() {
+    const btn = $('pzMakeBtn');
+    if (!btn) return;
+    const my = ++makeSeq;
+    let show = false;
+    try {
+      const flags = (await pFlags) || {};
+      const need = ROLE_LEVEL[(flags.puzzleCreator && flags.puzzleCreator.vis) || 'admin'] ?? 4;
+      show = need === 0 || (!!S.user && getRoleLevel(await readRole()) >= need);
+    } catch (e) {
+      console.error('[razuru] 出題按鈕', e);
+    }
+    if (my === makeSeq) btn.hidden = !show;
+  }
+
   // 從「登入即可保存」登入才送 puzzle_login：按的時候記時間，10 分鐘內登入才算（隱私說明按「先不要」就清掉）
   const fromSave = () => { const t = Number(ssGet(SS_LOGIN)); return t > 0 && Date.now() - t < 10 * 60 * 1000; };
   auth.onAuthStateChanged(user => {
     S.user = user;
     if (user && fromSave()) { ssDel(SS_LOGIN); ga('puzzle_login'); }
+    updateMakeBtn();
     queue();
   });
 
@@ -552,7 +571,7 @@
   }
 
   // ── 幹部練習題組（admin 讀題庫時才有這一列；2026-12-01）──
-  // 題組是題庫的副本：題庫有變（通過新題、下架、重抽、用原圖重做、店家歇業）要回這裡按「更新幹部題組」，比對碼不一樣會提示。
+  // 題組是題庫的副本：題庫有變（通過新題、下架、改第 1 塊、用原圖重做、店家歇業）要回這裡按「更新幹部題組」，比對碼不一樣會提示。
   // 「清空」＝寫成 0 題，幹部就不能練（上線後想關掉用這個）。只寫 puzzlePractice/current，規則只准 admin 寫
   const SET_DOC = () => db.collection('puzzlePractice').doc('current');
   async function loadSetStatus() {
