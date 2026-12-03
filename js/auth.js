@@ -497,10 +497,13 @@ auth.onAuthStateChanged(async user => {
       }
 
       // 新手導覽：跳不跳交給 js/onboarding.js（看過的版本比 meta/onboarding 舊才跳）；
-      // 快取裡的舊版 finder.html 沒有 onboardingAutoOpen → 照舊寫法
+      // 快取裡的舊版 finder.html 沒有 onboardingAutoOpen → 照舊寫法。掃立牌進來的：等尋寶面板關掉才跳（js/scan.js）
       _onDataLoaded(() => _onBdAnimDone(() => {
-        if (typeof onboardingAutoOpen === 'function') onboardingAutoOpen(user.uid);
-        else if (canView('onboardingTour') && !localStorage.getItem('onboarding_done_' + user.uid)) openOnboardingModal();
+        const open = () => {
+          if (typeof onboardingAutoOpen === 'function') onboardingAutoOpen(user.uid);
+          else if (canView('onboardingTour') && !localStorage.getItem('onboarding_done_' + user.uid)) openOnboardingModal();
+        };
+        if (typeof scnAfterPanel === 'function') scnAfterPanel(open); else open();
       }));
     } else {
       loginBtn.style.display   = 'flex';

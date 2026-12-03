@@ -51,6 +51,7 @@ let _scnMyQrUid          = null;   // 已生成 QR 的 uid（換帳號則重生�
 let _scnQrCodeLibLoading = null;   // qrcodejs lazy load Promise
 let _scnQuestDirty       = false;  // 尋寶打卡成功，等面板關掉要更新任務頁和首頁（_scnRefreshAfterQuest）
 let _scnQuestBusy        = false;  // 正在確認一站（定位、呼叫函式），不重複做
+let _scnAfterClose       = [];     // 等面板關掉才做的事（scnAfterPanel）
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function _scnEsc(s) {
@@ -700,6 +701,14 @@ function scnCloseCustomerPanel() {
   document.getElementById('cpBackdrop').classList.remove('open');
   document.getElementById('customerPanel').classList.remove('open');
   _scnRefreshAfterQuest();
+  _scnAfterClose.splice(0).forEach(fn => fn());
+}
+
+// 面板開著就等它關掉才做，沒開著就馬上做。js/auth.js 的新手導覽用：第一次來的人掃立牌登入，
+// 先看完這一站的結果和提示，再看導覽（導覽每 10 秒自動換頁，壓在面板底下會自己跑掉）
+function scnAfterPanel(fn) {
+  if (document.getElementById('customerPanel')?.classList.contains('open')) _scnAfterClose.push(fn);
+  else fn();
 }
 
 // 尋寶打卡成功後，任務頁和首頁活動卡要跟著更新；不更新的話，第一次掃到的隱藏彩蛋要重新整理才看得到。
