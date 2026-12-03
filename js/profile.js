@@ -585,9 +585,9 @@ async function loadChallengesTab(uid) {
   pane.innerHTML = '<div class="item-loading">載入中…</div>';
 
   try {
-    // 平行抓：所有挑戰 + 使用者所有送出紀錄
+    // 平行抓：進行中＋已結束的挑戰（草稿不抓，同任務頁）+ 使用者所有送出紀錄
     const [chSnap, subSnap] = await Promise.all([
-      db.collection('challenges').limit(50).get(),
+      db.collection('challenges').where('status', 'in', ['active', 'ended']).limit(50).get(),
       db.collection('challengeSubmissions')
         .where('uid', '==', uid)
         .orderBy('createdAt', 'desc')
@@ -644,13 +644,21 @@ async function loadChallengesTab(uid) {
       });
     } catch (e) { console.warn('[profile] questCheckins 聯集失敗', e); }
 
+    // 隱藏彩蛋（reveal:'discover'）：還沒有任何進度就不列，不然會洩漏有這檔活動（同任務頁）
+    const visible = challenges.filter(c =>
+      c.reveal !== 'discover' || ((progress[c.id]?.completedTaskIds) || []).length > 0);
+    if (!visible.length) {
+      pane.innerHTML = '<div class="item-empty">目前沒有挑戰活動</div>';
+      return;
+    }
+
     // 按 challenge 分組 submissions
     const subsByChallenge = {};
     submissions.forEach(s => {
       (subsByChallenge[s.challengeId] = subsByChallenge[s.challengeId] || []).push(s);
     });
 
-    pane.innerHTML = challenges
+    pane.innerHTML = visible
       .map(c => renderProfileChallengeCard(c, progress[c.id], subsByChallenge[c.id] || []))
       .join('');
 

@@ -48,6 +48,7 @@ let _scnQrLibLoading   = null;
 let _scnShowingMyCode    = false;  // overlay 內是否正顯示「我的碼」
 let _scnMyQrUid          = null;   // 已生成 QR 的 uid（換帳號則重生）
 let _scnQrCodeLibLoading = null;   // qrcodejs lazy load Promise
+let _scnQuestDirty       = false;  // 尋寶打卡成功，等面板關掉要更新任務頁和首頁（_scnRefreshAfterQuest）
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function _scnEsc(s) {
@@ -554,6 +555,7 @@ async function scnHandleQuestQR(raw) {
         createdAt: firebase.firestore.FieldValue.serverTimestamp(),
       });
     }
+    _scnQuestDirty = true;
 
     // 5) 揭示提示 / 完成
     if (doneIds.size + 1 >= ring.length) {
@@ -595,6 +597,18 @@ function scnCloseCustomerPanel() {
   _scnCurrentUid = null;
   document.getElementById('cpBackdrop').classList.remove('open');
   document.getElementById('customerPanel').classList.remove('open');
+  _scnRefreshAfterQuest();
+}
+
+// 尋寶打卡成功後，任務頁和首頁活動卡要跟著更新；不更新的話，第一次掃到的隱藏彩蛋要重新整理才看得到。
+// 等面板關掉才更新：任務頁重畫會接著比對新獎章，太早的話慶祝視窗會蓋住下一站提示
+function _scnRefreshAfterQuest() {
+  if (!_scnQuestDirty) return;
+  _scnQuestDirty = false;
+  if (typeof loadChallengesPage !== 'function') return;
+  Promise.resolve(loadChallengesPage({ keepView: true }))
+    .then(() => { if (typeof renderHomeTaskBanner === 'function') renderHomeTaskBanner(); })
+    .catch(() => {});
 }
 
 // ── 計時器 ────────────────────────────────────────────────────────────────────

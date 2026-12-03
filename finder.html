@@ -4986,6 +4986,7 @@ function _homeChallengeCardHTML(ch) {
   if (!ch) return '';  // 沒有進行中的活動就不顯示
   const prog = (typeof _chUserProgress !== 'undefined' && _chUserProgress) ? _chUserProgress[ch.id] : null;
   const inProgress = !!(auth.currentUser && prog && (prog.completedTaskIds || []).length > 0);
+  if (ch.reveal === 'discover' && !inProgress) return '';  // 隱藏彩蛋：沒登入、或這檔還沒有進度就不露出（同任務頁）
   const img = ch.image ? _homeActImgHTML(ch.image) : '';
   return `<div class="home-act-card home-chal-card${ch.image ? '' : ' home-act-noimg'}">
     ${img}
