@@ -8,12 +8,12 @@
 //   日期  rzTwDay, rzAddDays, rzDiffDays, rzDayOfNumber, rzMsToNextDay, rzDayLabel
 //   混淆  rzDecode
 //   店家  rzShopsFromData, rzPlayableList, rzSearch
-//   遊戲  rzClue, rzMarks, rzStage, rzSolved, rzOver, rzCleanTries, rzShareText
+//   遊戲  rzClue, rzMarks, rzStage, rzPassed, rzEnded, rzCleanTries, rzShareText
 //   拼圖  rzSeed, rzNewSeed, rzSeededRand, rzDeal, rzStageLayout, rzStageFiles, rzFullBox, rzTileGeom, rzImgOf
 //         （3×3 拼圖，2026-12-01 起取代馬賽克）
 //   練習  rzNameLength, rzPracticeable, rzSeedOf, rzPracticeDay, rzShuffle（練習模式 finder.html?page=razuru&practice，2026-12-01）
 //   題組  rzPublicCredit, rzPracticeItem, rzPracticeItemOk, rzPracticeSig, rzPracticeSetDoc（幹部練習題組 puzzlePractice/current）
-//   成績  rzEmptyStats, rzCleanStats, rzWithResult, rzMergeResults, rzComputeStats, rzStatsDoc, rzStaleUnfinished
+//   成績  rzEmptyStats, rzCleanStats, rzResultExtra, rzWithResult, rzMergeResults, rzComputeStats, rzStatsDoc, rzStaleUnfinished
 
 var RZ_MAX_TRIES = 6;
 var RZ_NEAR_KM = 50;          // 🟧：不同縣市、直線 50 公里內
@@ -25,7 +25,7 @@ var RZ_SHARE_URL = 'https://www.taiwanramen.org/puzzle.html?utm_source=share';
 // 每一次猜測的結果；分享格子用同一套。⏭️ 加了 FE0F，各平台才會畫成 emoji
 var RZ_CLUES = {
   hit:   { emoji: '✅', text: '猜中了' },
-  brand: { emoji: '🟦', text: '同品牌，但不是這家分店' },
+  brand: { emoji: '🟦', text: '同品牌的其他分店，過關' },   // 2026-12-03 起算過關（之前只是提示、要繼續猜）
   town:  { emoji: '🟩', text: '同一個鄉鎮市區' },
   city:  { emoji: '🟨', text: '同縣市' },
   near:  { emoji: '🟧', text: '不同縣市，直線 50 公里內' },
@@ -164,8 +164,10 @@ function rzMarks(tries, byId, answer) {
 }
 // 第幾階（1～6）：還沒猜是第 1 階，每猜錯或跳過一次多一階
 function rzStage(used) { return Math.max(1, Math.min(used + 1, RZ_MAX_TRIES)); }
-function rzSolved(tries, answerId) { return tries.indexOf(answerId) >= 0; }
-function rzOver(tries, answerId) { return rzSolved(tries, answerId) || tries.length >= RZ_MAX_TRIES; }
+// 過關、結束：看 rzMarks() 的結果。猜中照片這家（hit）或同品牌的其他分店（brand）都過關、當場結束（August 2026-12-03 定）。
+// 取代只比店家 ID 的 rzSolved／rzOver；換新名字是因為這兩支檔沒有版本參數，新舊混用時寧可出錯，不要悄悄判成沒猜中
+function rzPassed(marks) { return marks.indexOf('hit') >= 0 || marks.indexOf('brand') >= 0; }
+function rzEnded(marks) { return rzPassed(marks) || marks.length >= RZ_MAX_TRIES; }
 // razuru_play_v1 讀進來整理：只留店家 ID（字串）或 null（跳過），最多 6 次
 function rzCleanTries(tries) {
   return (Array.isArray(tries) ? tries : [])
@@ -280,12 +282,39 @@ function rzShareText(number, marks, solved, label) {
 }
 
 // ── 成績（puzzle-schema.md §一 4.、§四）──
-// results：{ "12": { n: 3, solved: true } }，key＝題號、n＝用掉幾次（含跳過）。試玩日沒有題號，不記
+// results：{ "12": { n: 3, solved: true, m: 'brand', p: '題目代號' } }，key＝題號、n＝用掉幾次（含跳過）。試玩日沒有題號，不記
+// m、p 給年度積分用（2026-12-03 加；當天沒記，之後補不回來）：
+//   m  過關、而且這題有其他營業中的同品牌分店才記：'shop'＝猜中照片這家、'brand'＝猜中同品牌的其他分店
+//   p  題目代號（同一題重出，一年只算第一次）。沒猜中也記，因為答案已經公布；跨日沒玩完的不記，答案沒公布
+var RZ_PUZZLE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 function rzEmptyStats() {
   return { results: {}, streak: 0, maxStreak: 0, playStreak: 0, maxPlayStreak: 0, lastSolved: null, lastPlayed: null };
 }
 function rzCount(v) { return Number.isInteger(v) && v > 0 ? v : 0; }
 function rzNo(v) { return Number.isInteger(v) && v > 0 ? v : null; }
+// 這題有沒有「分店」：清單裡有另一家店跟答案同品牌（清單只有營業中的店；品牌空白＝沒有）
+function rzHasBranch(answer, list) {
+  return !!answer.brand && list.some(function (s) { return s.id !== answer.id && s.brand === answer.brand; });
+}
+// 照片網址 → 題目代號：路徑是 puzzles/{puzzleId}/檔名（puzzle-schema.md §二），網址裡的斜線是 %2F；認不出來回空字串
+function rzPuzzleIdOf(url) {
+  var m = /\/o\/puzzles%2F([^%/?]+)%2F/.exec(String(url || ''));
+  return m && RZ_PUZZLE_ID.test(m[1]) ? m[1] : '';
+}
+// 這一題玩完要多記的 m、p（沒有就不放那一欄）
+function rzResultExtra(marks, answer, list, img) {
+  var out = {}, p = rzPuzzleIdOf(img && img.s4);
+  if (rzPassed(marks) && rzHasBranch(answer, list)) out.m = marks.indexOf('hit') >= 0 ? 'shop' : 'brand';
+  if (p) out.p = p;
+  return out;
+}
+// 一題的成績；m、p 格式不對就不留（m 只有過關才有意義）
+function rzResult(n, solved, extra) {
+  var out = { n: n, solved: solved };
+  if (solved && extra && (extra.m === 'shop' || extra.m === 'brand')) out.m = extra.m;
+  if (extra && typeof extra.p === 'string' && RZ_PUZZLE_ID.test(extra.p)) out.p = extra.p;
+  return out;
+}
 // localStorage 可能被改壞；一律整理過再用
 function rzCleanResults(obj) {
   var out = {};
@@ -294,7 +323,7 @@ function rzCleanResults(obj) {
     var no = Number(k), r = obj[k];
     if (!Number.isInteger(no) || no < 1 || !r || typeof r !== 'object') return;
     var n = Number(r.n);
-    out[no] = { n: Number.isInteger(n) && n >= 1 && n <= RZ_MAX_TRIES ? n : RZ_MAX_TRIES, solved: r.solved === true };
+    out[no] = rzResult(Number.isInteger(n) && n >= 1 && n <= RZ_MAX_TRIES ? n : RZ_MAX_TRIES, r.solved === true, r);
   });
   return out;
 }
@@ -314,11 +343,11 @@ function rzCleanStats(obj) {
   s.lastPlayed = rzNo(obj.lastPlayed);
   return s;
 }
-// 記一題；同一題已經有了（別台裝置先玩過）就不蓋
-function rzWithResult(results, number, n, solved) {
+// 記一題；同一題已經有了（別台裝置先玩過）就不蓋。extra＝rzResultExtra 的 m、p（選填）
+function rzWithResult(results, number, n, solved, extra) {
   if (!number || results[number]) return results;
   var out = Object.assign({}, results);
-  out[number] = { n: n, solved: !!solved };
+  out[number] = rzResult(n, !!solved, extra);
   return out;
 }
 // 登入時合併這台裝置的成績：同一題兩邊都有，以帳號上的為準

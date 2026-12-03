@@ -109,16 +109,20 @@
       </ol>
       <h4>怎麼猜</h4>
       <p>輸入店名的任一段，從清單選店，再按「猜」。清單只有營業中的店。跳過也算用掉一次。</p>
+      <h4>過關</h4>
+      <ul>
+        <li>✅ 猜中照片這家店</li>
+        <li>🟦 猜中同品牌的其他分店，也算過關</li>
+      </ul>
       <h4>猜錯時的提示</h4>
       <ul>
-        <li>🟦 同品牌，但不是這家分店</li>
         <li>🟩 同一個鄉鎮市區</li>
         <li>🟨 同縣市</li>
         <li>🟧 不同縣市，直線 50 公里內</li>
         <li>⬜ 超過 50 公里</li>
       </ul>
       <h4>成績</h4>
-      <p>連勝是連續猜中的天數；連續遊玩是每天至少猜一次或跳過一次就算。沒有題目的日子不影響。不登入也能玩，成績存在這台裝置；登入後存到帳號。</p>
+      <p>連勝是連續過關的天數；連續遊玩是每天至少猜一次或跳過一次就算。沒有題目的日子不影響。不登入也能玩，成績存在這台裝置；登入後存到帳號。</p>
       <button type="button" class="pz-cta pz-modal-ok" id="pzRulesOk">開始猜</button>
     </div>
   </div>`;
@@ -194,6 +198,9 @@
     practice: false,     // 練習模式（確認是幹部以上才會變 true；2026-12-01）
     newDay: false,       // 過了 00:00 要重讀今天的題目（queue 處理；2026-12-01 搬進 finder）
   };
+  // 目前每一次猜測的結果（RZ_CLUES 的 key）。過關＝✅ 或 🟦（2026-12-03 起同品牌也過關）；brandOnly＝只猜中品牌、不是照片這家
+  const marksNow = () => rzMarks(S.tries, S.shops.byId, S.answer);
+  const brandOnly = marks => rzPassed(marks) && !marks.includes('hit');
   // 練習模式的題目：mode＝'bank'（admin 讀題庫）或 'set'（讀幹部練習題組），list＝能練習的題目，
   // order＝這一輪的順序（list 的索引），pos＝下一題在 order 的位置，round＝第幾輪
   const P = { mode: '', list: [], order: [], pos: 0, round: 1, loading: false, urls: {} };
@@ -325,7 +332,7 @@
     if (PRACTICE && (await myLevel()) >= ROLE_LEVEL.director) { reloadGame(); return; }
     S.syncedUid = S.user.uid;
     const moved = await syncDevice();
-    if (S.done && S.number) S.stats = await recordResult(S.number, S.tries.length, rzSolved(S.tries, S.answerId));
+    if (S.done && S.number) S.stats = await recordCurrent();
     if (S.done) renderReveal();
     if (moved) toast('✓ 成績已存到帳號');
   }
@@ -411,7 +418,7 @@
     showGame();
     if (!lsGet(LS_RULES)) openRules();
     if (S.done && S.number) {   // 今天已經玩完（重新整理）：讀成績來顯示；沒記到的話補記
-      S.stats = await recordResult(S.number, S.tries.length, rzSolved(S.tries, S.answerId));
+      S.stats = await recordCurrent();
       renderReveal();
     }
   }
@@ -432,7 +439,7 @@
     lsDel(LS_PLAY);
     const stale = rzStaleUnfinished(play, today);
     if (!stale) return;
-    await recordResult(stale.number, stale.n, false);
+    await recordResult(stale.number, stale.n, false);   // 沒玩完、答案沒公布過：不帶題目代號，之後重出照樣算第一次
     const when = stale.day === rzAddDays(today, -1) ? '昨天'
                : /^\d{4}-\d{2}-\d{2}$/.test(stale.day) ? rzDayLabel(stale.day) : '之前';
     showNotice(`${when}的 #${stale.number} 沒有猜完，已經結束。`);
@@ -471,7 +478,7 @@
     S.credit = q.credit;
     S.revealNote = q.revealNote;
     S.tries = rzCleanTries(tries);
-    S.done = rzOver(S.tries, S.answerId);
+    S.done = rzEnded(marksNow());
     S.selected = null;
     Board.reset(q.img, q.seed);   // 練習換題：清掉上一題的拼圖，從第 1 階重載
   }
@@ -706,12 +713,11 @@
 
   function renderBoard() {
     const used = S.tries.length;
-    const solved = rzSolved(S.tries, S.answerId);
     const stage = S.done ? RZ_MAX_TRIES : rzStage(used);   // 結束後所有提示都打開
-    const marks = rzMarks(S.tries, S.shops.byId, S.answer);
+    const marks = marksNow();
 
     $('pzLeft').textContent = S.done
-      ? (solved ? `第 ${used} 次猜中` : `${RZ_MAX_TRIES} 次都沒猜中`)
+      ? (rzPassed(marks) ? `第 ${used} 次猜中${brandOnly(marks) ? '品牌' : ''}` : `${RZ_MAX_TRIES} 次都沒猜中`)
       : `第 ${used + 1} 次機會，共 ${RZ_MAX_TRIES} 次`;
     $('pzSlots').innerHTML = Array.from({ length: RZ_MAX_TRIES }, (_, i) =>
       `<span class="pz-slot${!S.done && i === used ? ' now' : ''}">${i < used ? RZ_CLUES[marks[i]].emoji : ''}</span>`).join('');
@@ -1187,7 +1193,7 @@
   function submitTry(id) {
     if (S.done || (id !== null && S.tries.includes(id))) return;
     S.tries = S.tries.concat([id]);
-    S.done = rzOver(S.tries, S.answerId);
+    S.done = rzEnded(marksNow());
     if (!S.practice && !lsSet(LS_PLAY, { day: S.day, number: S.number, tries: S.tries, done: S.done })) S.noStorage = true;   // 練習不存進度
     if (S.tries.length === 1) ga('puzzle_play', { puzzle_number: gaNo() });
     S.selected = null;
@@ -1202,11 +1208,11 @@
   }
 
   async function finish() {
-    const solved = rzSolved(S.tries, S.answerId);
-    ga('puzzle_finish', { puzzle_number: gaNo(), result: solved ? String(S.tries.length) : 'X', category: S.category });
+    const passed = rzPassed(marksNow());
+    ga('puzzle_finish', { puzzle_number: gaNo(), result: passed ? String(S.tries.length) : 'X', category: S.category });
     $('pzReveal').scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (S.number) {
-      S.stats = await recordResult(S.number, S.tries.length, solved);
+      S.stats = await recordCurrent();
       renderReveal();
     }
   }
@@ -1214,9 +1220,11 @@
   // ── 公布答案：店家資訊與店家頁連結一定要有（規格 §一）；署名只在這裡顯示 ──
   function renderReveal() {
     const a = S.answer;
-    const solved = rzSolved(S.tries, S.answerId);
+    const marks = marksNow();
     $('pzReveal').hidden = false;
-    $('pzRvTitle').textContent = solved ? `🎉 猜中了！${S.tries.length}/${RZ_MAX_TRIES}` : '這次沒猜中，答案是';
+    $('pzRvTitle').textContent = rzPassed(marks)
+      ? `🎉 ${brandOnly(marks) ? '猜中品牌，過關！' : '猜中了！'}${S.tries.length}/${RZ_MAX_TRIES}`
+      : '這次沒猜中，答案是';
     $('pzRvName').textContent = a.name;
     $('pzRvTown').textContent = a.city + a.town;
     $('pzRvNote').textContent = S.revealNote;
@@ -1244,7 +1252,7 @@
       links.push(`<a class="pz-lbtn pz-lbtn-ig" href="${esc(a.ig)}" target="_blank" rel="noopener">Instagram</a>`);
     }
     $('pzRvLinks').innerHTML = links.join('');
-    $('pzRvGrid').textContent = rzMarks(S.tries, S.shops.byId, a).map(k => RZ_CLUES[k].emoji).join('');
+    $('pzRvGrid').textContent = marks.map(k => RZ_CLUES[k].emoji).join('');
     renderStats();
     renderSave();
     if (S.practice) {   // 練習：沒有倒數，換成「下一題」
@@ -1285,7 +1293,8 @@
 
   // ── 分享：手機（觸控螢幕）用系統分享選單，電腦複製到剪貼簿（規格 §三「分享」）──
   $('pzRvShare').addEventListener('click', async () => {
-    const text = rzShareText(S.number, rzMarks(S.tries, S.shops.byId, S.answer), rzSolved(S.tries, S.answerId), S.practice ? '練習' : '');
+    const marks = marksNow();
+    const text = rzShareText(S.number, marks, rzPassed(marks), S.practice ? '練習' : '');
     if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
       try {
         await navigator.share({ text });
@@ -1411,13 +1420,14 @@
 
   // 記一題成績，回傳最新成績（顯示用）。試玩日沒有題號，不記。
   // 會員：先讀帳號上的再寫回（兩台裝置都在玩也不會蓋掉對方），寫不進去就先存這台裝置、下次打開再合併；訪客：只存這台裝置
-  async function recordResult(number, n, solved) {
+  // extra＝{ m, p }：猜中分店或只有品牌、題目代號（年度積分用，2026-12-03；puzzle-schema.md §一 4.）
+  async function recordResult(number, n, solved, extra) {
     if (!number) return null;
     if (S.user) {
       try {
         const base = await readAccount();
         if (base.results[number]) { S.saveFailed = false; return base; }   // 已經記過（別台裝置、或重新整理）
-        const next = await rzComputeStats(rzWithResult(base.results, number, n, solved), base, isRest);
+        const next = await rzComputeStats(rzWithResult(base.results, number, n, solved, extra), base, isRest);
         await writeAccount(next);
         S.saveFailed = false;
         return next;
@@ -1428,9 +1438,14 @@
     }
     const local = rzCleanStats(lsGet(LS_RESULTS)) || rzEmptyStats();
     if (local.results[number]) return local;
-    const next = await rzComputeStats(rzWithResult(local.results, number, n, solved), local, isRest);
+    const next = await rzComputeStats(rzWithResult(local.results, number, n, solved, extra), local, isRest);
     if (!lsSet(LS_RESULTS, next)) S.noStorage = true;
     return next;
+  }
+  // 畫面上這一題（已經結束）的成績
+  function recordCurrent() {
+    const marks = marksNow();
+    return recordResult(S.number, S.tries.length, rzPassed(marks), rzResultExtra(marks, S.answer, S.list, S.img));
   }
 
   // 登入時：這台裝置上的成績（訪客時玩的、或寫入失敗暫存的）併進帳號，成功才刪。回傳有沒有搬過去
