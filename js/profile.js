@@ -1032,6 +1032,13 @@ function renderProfileChallengeCard(challenge, progressDoc, submissions) {
   const period    = challenge.period || {};
   const periodStr = period.start && period.end ? `${period.start} ~ ${period.end}` : '';
 
+  // 隱藏彩蛋的尋寶：還沒走到的站只寫第幾站（標題可能寫店名）；活動結束就不遮（任務頁同一個規則，js/challenges.js renderDexCard）
+  const taskLabel = t => {
+    const masked = challenge.reveal === 'discover' && challenge.status !== 'ended'
+      && t.condition?.field === 'quest' && !completed.includes(t.id);
+    return masked ? (t.order ? `第 ${t.order} 站` : '尋寶站') : (t.title || '');
+  };
+
   const tasksHtml = (challenge.groups || []).map(g => `
     <div class="pfch-group">
       <div class="pfch-group-title">${pfEscape(g.title || '')}</div>
@@ -1039,7 +1046,7 @@ function renderProfileChallengeCard(challenge, progressDoc, submissions) {
         const dn = completed.includes(t.id);
         return `<div class="pfch-task ${dn ? 'done' : ''}">
           <span>${dn ? '✅' : '⬜'}</span>
-          <span>${pfEscape(t.title || '')}</span>
+          <span>${pfEscape(taskLabel(t))}</span>
         </div>`;
       }).join('')}
     </div>

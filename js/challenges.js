@@ -422,9 +422,13 @@ function renderDexCard(t, completed, challenge) {
   const rejected = !done && !pending && _chRejectedTaskIds && _chRejectedTaskIds.has(k);
   const field    = (t.condition && t.condition.field) || '';
   const val   = (t.condition && t.condition.value) || '';
+  // 隱藏彩蛋的尋寶：還沒走到的站不露出店名、品項、麵照，只靠下一站提示去找；活動結束就不遮（個人頁同一個規則，js/profile.js）
+  const masked = challenge.reveal === 'discover' && challenge.status !== 'ended' && field === 'quest' && !done;
   // 店家標籤依 field：shopId/quest/scanShop 查店名；shopCity 顯示縣市；manual 不限店家
   let shopLabel;
-  if (field === 'shopId' || field === 'quest' || field === 'scanShop') {
+  if (masked) {
+    shopLabel = '？？？';
+  } else if (field === 'shopId' || field === 'quest' || field === 'scanShop') {
     const shop = (typeof findShopById === 'function') ? findShopById(val) : null;
     shopLabel = (shop && shop['店名']) ? shop['店名'] : (val || '');
   } else if (field === 'shopCity') {
@@ -436,15 +440,16 @@ function renderDexCard(t, completed, challenge) {
   const tw = t.timeWindow, p = challenge.period || {};
   const dateLabel = (tw && tw.start && tw.end) ? chFmtDateRange(tw.start, tw.end)
     : (p.start && p.end) ? chFmtDateRange(p.start, p.end) : '活動期間內';
+  const itemLabel = masked ? (t.order ? `第 ${t.order} 站` : '尋寶站') : (t.title || '');
   // 麵照：有 image 顯示圖，無則 fallback 佔位（no-img）
-  const noodle = t.image
+  const noodle = t.image && !masked
     ? `<div class="ch-dex-noodle"><img src="${escapeHtml(t.image)}" alt="" loading="lazy" onerror="this.parentElement.classList.add('no-img');this.remove()"></div>`
     : `<div class="ch-dex-noodle no-img"></div>`;
   const stateClass = done ? 'done' : pending ? 'pending' : rejected ? 'rejected' : '';
   return `<div class="ch-dex-card ${stateClass}" data-tid="${escapeHtml(t.id || '')}" data-cid="${escapeHtml(challenge.id || '')}" data-field="${escapeHtml(field)}">
     ${noodle}
     <div class="ch-dex-shop">${escapeHtml(shopLabel)}</div>
-    <div class="ch-dex-item">${escapeHtml(t.title || '')}</div>
+    <div class="ch-dex-item">${escapeHtml(itemLabel)}</div>
     <div class="ch-dex-date">${escapeHtml(dateLabel)}</div>
     <div class="ch-dex-stamp">已完成</div>
     <div class="ch-dex-stamp-review">審查中</div>
