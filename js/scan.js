@@ -539,6 +539,16 @@ async function scnHandleQuestQR(raw) {
         const ei = ring.findIndex(t => t.id === expected.id);
         const frontier = ring[(ei - 1 + ring.length) % ring.length];
         const fhint = frontier && frontier.hint && frontier.hint.text ? frontier.hint.text : '';
+        // 隱藏彩蛋：只給下一站的提示（文字＋圖）。不說「還沒輪到這一站」（等於承認這家也在路線上），
+        // 也不寫任務標題（標題可能寫店名）
+        if (ch.reveal === 'discover') {
+          const himg = (frontier && frontier.hint && frontier.hint.image) || '';
+          const tip  = fhint || (himg ? '' : '依現場提示前往');
+          scnShowQuestPanel('🧭', '下一站提示',
+            `<div class="cp-empty" style="text-align:left;line-height:1.7"><b>${expected.order ? `第 ${_scnEsc(expected.order)} 站` : '下一站'}</b>` +
+            `${tip ? `<br>${_scnEsc(tip)}` : ''}</div>${_scnHintImg(himg)}`);
+          return;
+        }
         scnShowQuestPanel('🧭', '請依提示順序',
           `<div class="cp-empty" style="text-align:left;line-height:1.7">你還沒輪到這一站。<br>目前該前往：<b>${_scnEsc(expected.title || '下一站')}</b>` +
           `${fhint ? `<br><br>🧭 ${_scnEsc(fhint)}` : ''}</div>`);
@@ -565,12 +575,17 @@ async function scnHandleQuestQR(raw) {
       const h = task.hint || {};
       scnShowQuestPanel('✅', `第 ${task.order || (doneIds.size + 1)} 站完成！`,
         `${h.text ? `<div class="cp-empty" style="text-align:left;line-height:1.7">🧭 下一站提示<br>${_scnEsc(h.text)}</div>` : ''}` +
-        `${h.image ? `<img src="${_scnEsc(h.image)}" style="width:100%;border-radius:8px;margin-top:10px" onerror="this.style.display='none'">` : ''}`);
+        _scnHintImg(h.image));
     }
   } catch (e) {
     console.error('[scan] quest 失敗', e);
     scnShowToast('完成失敗，請重試', 'error');
   }
+}
+
+// 下一站提示的圖（打卡成功、彩蛋掃錯站兩種面板共用）
+function _scnHintImg(url) {
+  return url ? `<img src="${_scnEsc(url)}" style="width:100%;border-radius:8px;margin-top:10px" onerror="this.style.display='none'">` : '';
 }
 
 // 尋寶結果面板（重用 customerPanel DOM）
