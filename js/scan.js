@@ -17,7 +17,8 @@ function _scnIc(name, ch, cls) { return typeof icHtml === 'function' ? icHtml(na
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const SCN_PANEL_TIMEOUT = 60; // 秒
-const SCN_QUEST_GPS_RADIUS = 100000; // 公尺：客人需在店家此範圍內才能完成尋寶站（情境2）
+const SCN_QUEST_KEY = 'questPending';     // 立牌網址帶來的 quest（同 finder.html <head> 的小腳本）
+const SCN_QUEST_TTL = 30 * 60 * 1000;     // 掃了還沒登入、或定位沒過：半小時內回到 finder 都會接著做
 
 const SCN_ROLE_BADGE = {
   admin:             { label: 'ADMIN',    cls: 'admin'    },
@@ -49,6 +50,7 @@ let _scnShowingMyCode    = false;  // overlay 內是否正顯示「我的碼」
 let _scnMyQrUid          = null;   // 已生成 QR 的 uid（換帳號則重生）
 let _scnQrCodeLibLoading = null;   // qrcodejs lazy load Promise
 let _scnQuestDirty       = false;  // 尋寶打卡成功，等面板關掉要更新任務頁和首頁（_scnRefreshAfterQuest）
+let _scnQuestBusy        = false;  // 正在確認一站（定位、呼叫函式），不重複做
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function _scnEsc(s) {
@@ -205,8 +207,9 @@ async function scnToggleMyCode() {
 // ── 掃到 QR 後處理 ─────────────────────────────────────────────────────────────
 async function scnHandleScannedText(uid) {
   if (!uid) { scnShowToast('無效的 QR 內容', 'error'); return; }
-  // 情境2：店家立牌尋寶 QR（quest:cid:shopId:taskId:secret）→ 客人自助完成
-  if (uid.startsWith('quest:')) return scnHandleQuestQR(uid);
+  // 情境2：店家立牌尋寶 QR（網址，quest=活動.任務.密碼）→ 客人自助完成
+  const quest = _scnQuestParam(uid);
+  if (quest) return scnRunQuest(quest);
   if (uid === _scnScannerUid) { scnShowToast('⚠ 無法掃描自己的 QR', 'error'); return; }
   // 會員卡 QR = 顧客 uid（英數）。含 Firestore docId 非法字元或過長 → 明顯非會員卡，
   // 直接擋並給精準訊息（不必白跑 Firestore，也避免落入 catch 顯示模糊的「查詢失敗」）
@@ -457,129 +460,211 @@ async function scnVerifyChallengeTask(custUid, challengeId, taskId) {
 }
 
 // ── 情境2：客人自助尋寶（掃店家立牌 quest QR）─────────────────────────────────
-// QR 格式：quest:{challengeId}:{shopId}:{taskId}:{secret}
-// 防作弊（中等）：secret 比對 + GPS 在店附近 + 環狀順序，皆「前端」把關；
-//   questCheckins rules 僅擋「非本人 / 重複 / 警告戶 / 欄位不齊」。
+// 立牌 QR 是網址（2026-12-03 起）：https://www.taiwanramen.org/finder.html?openExternalBrowser=1&quest=活動.任務.密碼
+//   手機相機、LINE 掃：開 finder → <head> 的小腳本把 quest 收進 sessionStorage、從網址拿掉（不進 GA4）
+//                      → js/auth.js 登入流程跑完呼叫 scnQuestResume()
+//   finder 右上角的掃描鈕：掃到同一個網址直接做（scnHandleScannedText → _scnQuestParam）
+// 檢查全部在雲端函式 questCheckin（functions/quest.js）：密碼、期間、離店距離、順序、兩站間隔；
+// 會員端不能自己寫 questCheckins（firestore.rules）。這裡只負責拿定位、呼叫、照 status 顯示。
+
+// 掃到的文字是不是立牌網址 → 回傳「活動.任務.密碼」，不是就回 ''
+function _scnQuestParam(text) {
+  try {
+    const u = new URL(text);
+    return /\/finder(\.html)?$/.test(u.pathname) ? (u.searchParams.get('quest') || '').trim() : '';
+  } catch (e) { return ''; }
+}
+
+// 還沒做完的立牌（sessionStorage；存不了的瀏覽器用 window._questPending）
+function _scnQuestRemember(q) {
+  const p = { q, t: Date.now() };
+  window._questPending = p;
+  try { sessionStorage.setItem(SCN_QUEST_KEY, JSON.stringify(p)); } catch (e) {}
+}
+function _scnQuestForget() {
+  window._questPending = null;
+  try { sessionStorage.removeItem(SCN_QUEST_KEY); } catch (e) {}
+}
+function _scnQuestPending() {
+  let p = null;
+  try { p = JSON.parse(sessionStorage.getItem(SCN_QUEST_KEY) || 'null'); } catch (e) {}
+  p = p || window._questPending;
+  if (!p || !p.q) return '';
+  if (Date.now() - (p.t || 0) > SCN_QUEST_TTL) { _scnQuestForget(); return ''; }
+  return String(p.q);
+}
+
+// js/auth.js 登入流程跑完時呼叫（已登入、沒登入、出錯三條路都會）：網址帶來的立牌接著做。
+// 在登入流程裡面跑，所以自己接住錯誤，不能讓登入跟著失敗
+function scnQuestResume() {
+  try {
+    const q = _scnQuestPending();
+    if (!q || _scnQuestBusy) return;
+    if (auth.currentUser) { scnRunQuest(q); return; }
+    // 沒登入：開登入視窗，多一行說明。登入完 js/auth.js 會再呼叫這裡
+    const head = document.querySelector('#privacyModal .fmod-header');
+    if (head && !document.getElementById('scnQuestLoginHint')) {
+      const p = document.createElement('p');
+      p.id = 'scnQuestLoginHint';
+      p.className = 'fmod-subtitle';
+      p.style.cssText = 'color:var(--red);font-weight:700;margin-top:6px';
+      p.textContent = '登入後會自動完成這一站尋寶，不用重掃';
+      head.appendChild(p);
+    }
+    openPrivacyModal();
+  } catch (e) { console.error('[scan] 尋寶接續失敗', e); }
+}
+
+// 定位：要新的、高精度的。手機第一筆常是基地台定位（誤差幾百公尺到幾公里），
+// 所以第一筆來了再等最多 8 秒，夠準（60 公尺內）就停，取最準的一筆；整個最多 30 秒（含按允許的時間）。
+// 被拒絕（code 1）馬上結束；其他錯誤在室內常常只是暫時的，再等 5 秒看有沒有新的
 function _scnGetGps() {
   return new Promise(resolve => {
-    if (!navigator.geolocation) { resolve({ ok: false }); return; }
-    navigator.geolocation.getCurrentPosition(
-      pos => resolve({ ok: true, lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      ()  => resolve({ ok: false }),
-      { timeout: 10000, maximumAge: 60000 }
+    if (!navigator.geolocation) { resolve({ ok: false, code: 2 }); return; }
+    let best = null, id = null, over = false, better = null;
+    const finish = code => {
+      if (over) return;
+      over = true;
+      clearTimeout(total); clearTimeout(better);
+      if (id !== null) navigator.geolocation.clearWatch(id);
+      resolve(best ? { ok: true, ...best } : { ok: false, code });
+    };
+    const total = setTimeout(() => finish(3), 30000);
+    id = navigator.geolocation.watchPosition(
+      pos => {
+        const c = pos.coords;
+        if (!best || c.accuracy < best.acc) best = { lat: c.latitude, lng: c.longitude, acc: c.accuracy };
+        if (best.acc <= 60) finish();
+        else if (!better) better = setTimeout(finish, 8000);
+      },
+      err => {
+        if (err.code === 1) finish(1);
+        else if (!better) better = setTimeout(() => finish(err.code), 5000);
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
     );
   });
 }
 
-// 由 finder 既有 ALL_DATA / NON_ACTIVE_DATA 取店家（含 lat/lng）
-function _scnFindShop(shopId) {
+// 呼叫雲端函式 questCheckin（onCall 的格式，直接用 fetch，不多載 functions SDK）
+async function _scnQuestCall(data) {
+  const token = await auth.currentUser.getIdToken();
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
   try {
-    const find = arr => (Array.isArray(arr) ? arr.find(s => s.ID === shopId) : null);
-    return (typeof ALL_DATA !== 'undefined' && find(ALL_DATA))
-        || (typeof NON_ACTIVE_DATA !== 'undefined' && find(NON_ACTIVE_DATA))
-        || null;
-  } catch (e) { return null; }
+    const res = await fetch(`https://asia-east1-${firebase.app().options.projectId}.cloudfunctions.net/questCheckin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ data }),
+      signal: ctl.signal,
+    });
+    const j = await res.json();
+    if (!j || !j.result) throw new Error((j && j.error && j.error.message) || 'HTTP ' + res.status);
+    return j.result;
+  } finally { clearTimeout(timer); }
 }
 
-// 環狀順序：找「下一個該掃的 task」= frontier（已完成但其環後繼未完成）的環後繼
-function _scnNextQuestTask(ring, doneIds) {
-  for (let i = 0; i < ring.length; i++) {
-    const next = ring[(i + 1) % ring.length];
-    if (doneIds.has(ring[i].id) && !doneIds.has(next.id)) return next;
+// 做一站：q＝「活動.任務.密碼」
+async function scnRunQuest(q) {
+  if (_scnQuestBusy) return;
+  const [cid, taskId, secret, rest] = String(q).split('.');
+  if (!cid || !taskId || !secret || rest !== undefined) {
+    _scnQuestForget();
+    scnShowToast('無效的尋寶 QR', 'error');
+    return;
   }
-  return null;
-}
-
-async function scnHandleQuestQR(raw) {
-  const parts = raw.split(':');
-  if (parts.length !== 5 || parts[0] !== 'quest') { scnShowToast('無效的尋寶 QR', 'error'); return; }
-  const [, cid, shopId, taskId, secret] = parts;
-  if (!auth.currentUser) { scnShowToast('請先登入', 'error'); return; }
-  const myUid = auth.currentUser.uid;
-
+  _scnQuestRemember(q);   // 中途重新整理、定位沒過，回來會接著做；有結果才忘掉
+  if (!auth.currentUser) { scnQuestResume(); return; }
+  document.getElementById('scnQuestLoginHint')?.remove();
+  _scnQuestBusy = true;
+  scnShowQuestPanel('📍', '正在確認這一站',
+    _scnQuestText('抓定位中，請稍候幾秒…<br><span style="font-size:12px">只會記錄離店幾公尺，不會保存你的位置</span>'), { close: false });
+  let r = null, gps = null;
   try {
-    // 1) 活動 + 任務 + secret
-    const chSnap = await db.collection('challenges').doc(cid).get();
-    if (!chSnap.exists || chSnap.data().status !== 'active') {
-      scnShowToast('此尋寶活動尚未開始或已結束', 'error'); return;
-    }
-    const ch = chSnap.data();
-    const ring = [];
-    (ch.groups || []).forEach(g => (g.tasks || []).forEach(t => {
-      if (t.condition && t.condition.field === 'quest') ring.push(t);
-    }));
-    ring.sort((a, b) => (a.order || 0) - (b.order || 0));
-    const task = ring.find(t => t.id === taskId);
-    if (!task || task.condition.value !== shopId) { scnShowToast('QR 與活動不符', 'error'); return; }
-    if (!task.secret || task.secret !== secret) { scnShowToast('QR 驗證失敗（請掃描現場立牌）', 'error'); return; }
-
-    // 2) GPS 在店附近
-    const shop = _scnFindShop(shopId);
-    if (!shop || !shop['lat'] || !shop['lng']) { scnShowToast('店家座標缺失，無法定位驗證', 'error'); return; }
-    scnShowToast('📍 定位中…');
-    const gps = await _scnGetGps();
-    if (!gps.ok) { scnShowToast('需要開啟定位才能完成尋寶', 'error'); return; }
-    const dist = haversineDistance(gps.lat, gps.lng, shop['lat'], shop['lng']);
-    if (dist > SCN_QUEST_GPS_RADIUS) {
-      scnShowToast(`距離店家約 ${Math.round(dist)}m，請靠近後再掃（需 ${SCN_QUEST_GPS_RADIUS}m 內）`, 'error');
-      return;
-    }
-
-    // 3) 既有進度（N 次 doc.get，免複合索引）+ 環狀順序把關
-    const idOf = t => `${cid}_${t.condition.value}_${myUid}_${t.id}`;
-    const flags = await Promise.all(ring.map(async t => {
-      try { return (await db.collection('questCheckins').doc(idOf(t)).get()).exists; } catch (e) { return false; }
-    }));
-    const doneIds = new Set(ring.filter((t, i) => flags[i]).map(t => t.id));
-
-    if (doneIds.has(taskId)) { scnShowToast('這一站你已經完成囉 ✅'); return; }
-    if (doneIds.size > 0) {
-      const expected = _scnNextQuestTask(ring, doneIds);
-      if (expected && expected.id !== taskId) {
-        const ei = ring.findIndex(t => t.id === expected.id);
-        const frontier = ring[(ei - 1 + ring.length) % ring.length];
-        const fhint = frontier && frontier.hint && frontier.hint.text ? frontier.hint.text : '';
-        // 隱藏彩蛋：只給下一站的提示（文字＋圖）。不說「還沒輪到這一站」（等於承認這家也在路線上），
-        // 也不寫任務標題（標題可能寫店名）
-        if (ch.reveal === 'discover') {
-          const himg = (frontier && frontier.hint && frontier.hint.image) || '';
-          const tip  = fhint || (himg ? '' : '依現場提示前往');
-          scnShowQuestPanel('🧭', '下一站提示',
-            `<div class="cp-empty" style="text-align:left;line-height:1.7"><b>${expected.order ? `第 ${_scnEsc(expected.order)} 站` : '下一站'}</b>` +
-            `${tip ? `<br>${_scnEsc(tip)}` : ''}</div>${_scnHintImg(himg)}`);
-          return;
-        }
-        scnShowQuestPanel('🧭', '請依提示順序',
-          `<div class="cp-empty" style="text-align:left;line-height:1.7">你還沒輪到這一站。<br>目前該前往：<b>${_scnEsc(expected.title || '下一站')}</b>` +
-          `${fhint ? `<br><br>🧭 ${_scnEsc(fhint)}` : ''}</div>`);
-        return;
-      }
-    }
-
-    // 4) 寫入 checkin（固定 doc id + !exists 防重複）
-    const ref = db.collection('questCheckins').doc(idOf(task));
-    if (!(await ref.get()).exists) {
-      await ref.set({
-        uid: myUid, challengeId: cid, shopId, taskId,
-        order: task.order || 0,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-      });
-    }
-    _scnQuestDirty = true;
-
-    // 5) 揭示提示 / 完成
-    if (doneIds.size + 1 >= ring.length) {
-      scnShowQuestPanel('🎉', '完成整圈尋寶！',
-        `<div class="cp-empty" style="text-align:left;line-height:1.7">恭喜蒐集完所有 ${ring.length} 站，挑戰完成！</div>`);
-    } else {
-      const h = task.hint || {};
-      scnShowQuestPanel('✅', `第 ${task.order || (doneIds.size + 1)} 站完成！`,
-        `${h.text ? `<div class="cp-empty" style="text-align:left;line-height:1.7">🧭 下一站提示<br>${_scnEsc(h.text)}</div>` : ''}` +
-        _scnHintImg(h.image));
-    }
+    gps = await _scnGetGps();
+    if (gps.ok) r = await _scnQuestCall({ cid, taskId, secret, lat: gps.lat, lng: gps.lng, acc: gps.acc });
   } catch (e) {
     console.error('[scan] quest 失敗', e);
-    scnShowToast('完成失敗，請重試', 'error');
+  } finally {
+    _scnQuestBusy = false;
+  }
+  if (!gps || !gps.ok) {
+    const denied = gps && gps.code === 1;
+    scnShowQuestPanel('📍', '需要定位才能完成尋寶',
+      _scnQuestText(denied
+        ? _scnEsc(typeof gpsDeniedHint === 'function' ? gpsDeniedHint('完成尋寶') : '請到瀏覽器設定開啟定位後再試')
+        : '抓不到你的位置。請確認手機的定位有打開，走到靠近門口或窗邊再試一次'), { retry: q });
+    return;
+  }
+  if (!r) {
+    scnShowQuestPanel('⚠️', '沒有連上，還沒完成', _scnQuestText('可能是網路不穩，請再試一次。重試不會重複計算'), { retry: q });
+    return;
+  }
+  _scnQuestShow(r, q);
+}
+
+const _scnQuestText = html => `<div class="cp-empty" style="text-align:left;line-height:1.7">${html}</div>`;
+const _scnMeters = m => (m >= 1000 ? `${(m / 1000).toFixed(1)} 公里` : `${Math.round(m)} 公尺`);
+
+// 照函式回傳的 status 顯示（status 清單在 functions/quest.js 開頭）
+function _scnQuestShow(r, q) {
+  if (!['inaccurate', 'far', 'too-soon', 'no-user'].includes(r.status)) _scnQuestForget();   // 這幾種可以原地再試
+  const h = r.hint || {};
+  switch (r.status) {
+    case 'done':
+      _scnQuestDirty = true;
+      if (r.completed) {
+        scnShowQuestPanel('🎉', '完成整圈尋寶！', _scnQuestText(`恭喜蒐集完所有 ${_scnEsc(r.total)} 站，挑戰完成！`));
+      } else {
+        scnShowQuestPanel('✅', `第 ${_scnEsc(r.order || r.done)} 站完成！`,
+          (h.text || h.image ? _scnQuestText(`🧭 下一站提示${h.text ? `<br>${_scnEsc(h.text)}` : ''}`) : '') + _scnHintImg(h.image));
+      }
+      return;
+    case 'already':
+      _scnQuestDirty = true;   // 可能是上一次其實成功、只是回應沒收到
+      scnShowQuestPanel('✅', '這一站你已經完成囉', _scnQuestText('進度和下一站提示在「任務」頁'));
+      return;
+    case 'wrong':
+      // 隱藏彩蛋：只給下一站的提示（文字＋圖）。不說「還沒輪到這一站」（等於承認這家也在路線上），
+      // 也不寫任務標題（標題可能寫店名；函式也不會回傳）
+      if (r.egg) {
+        const tip = h.text || (h.image ? '' : '依現場提示前往');
+        scnShowQuestPanel('🧭', '下一站提示',
+          _scnQuestText(`<b>${r.order ? `第 ${_scnEsc(r.order)} 站` : '下一站'}</b>${tip ? `<br>${_scnEsc(tip)}` : ''}`) + _scnHintImg(h.image));
+      } else {
+        scnShowQuestPanel('🧭', '請依提示順序',
+          _scnQuestText(`你還沒輪到這一站。<br>目前該前往：<b>${_scnEsc(r.title || '下一站')}</b>${h.text ? `<br><br>🧭 ${_scnEsc(h.text)}` : ''}`));
+      }
+      return;
+    case 'far':
+      scnShowQuestPanel('📍', '離店家太遠了', _scnQuestText(`你的定位離店家約 ${_scnMeters(r.dist)}。請到店裡再掃；人已經在店裡的話，稍等幾秒再試一次`), { retry: q });
+      return;
+    case 'inaccurate':
+      scnShowQuestPanel('📍', '定位不夠準',
+        _scnQuestText(`目前的定位誤差約 ${_scnMeters(r.acc)}，分不出你在不在店裡。<br>iPhone：設定 → 隱私權與安全性 → 定位服務 → 你用的瀏覽器（Safari 是「Safari 網站」）→ 打開「精確位置」<br>Android：允許定位時選「精確」`), { retry: q });
+      return;
+    case 'too-soon':
+      scnShowQuestPanel('🍜', '離上一站的時間太近了', _scnQuestText(`好好吃完這碗再出發吧！再 ${_scnEsc(r.waitMin)} 分鐘就可以完成這一站，到時候按「再試一次」`), { retry: q });
+      return;
+    case 'dryrun':
+      scnShowQuestPanel('📋', '驗收模式（沒有記錄）',
+        _scnQuestText(`這張 QR 正確：<b>第 ${_scnEsc(r.order)} 站 ${_scnEsc(r.title)}</b><br>` +
+          `離店 ${_scnMeters(r.dist)}，定位誤差 ±${_scnMeters(r.acc)}<br>` +
+          (r.pass ? '會員在這裡掃會通過' : `<b>會員在這裡掃不會通過</b>（${r.why === 'far' ? `離店超過 ${_scnEsc(r.radius)} 公尺` : '定位不夠準'}）`) +
+          `<br>活動設定：離店 ${_scnEsc(r.radius)} 公尺內、兩站至少隔 ${_scnEsc(r.gapMin)} 分鐘`));
+      return;
+    case 'no-user':
+      scnShowQuestPanel('⚠️', '會員資料還沒準備好', _scnQuestText('請確認網路正常，再試一次'), { retry: q });
+      return;
+    default: {
+      const msg = ({
+        'bad-qr': ['QR 驗證失敗', '請掃描店裡現場的立牌。掃的就是現場立牌的話，請告訴台灣拉麵協會'],
+        closed: ['還不能完成這一站', '此尋寶活動尚未開始或已結束'],
+        blocked: ['無法完成尋寶', '這個帳號目前不能參加，有疑問請聯繫台灣拉麵協會'],
+        'too-many': ['今天試太多次了', '請明天再來，或聯繫台灣拉麵協會'],
+        'no-shop-pos': ['這一站的設定有問題', '店家位置還沒設定好，請告訴台灣拉麵協會'],
+      })[r.status] || ['沒有完成', '請重新掃描立牌，還是不行請告訴台灣拉麵協會'];
+      scnShowQuestPanel('⚠️', msg[0], _scnQuestText(msg[1]));
+    }
   }
 }
 
@@ -589,20 +674,22 @@ function _scnHintImg(url) {
 }
 
 // 尋寶結果面板（重用 customerPanel DOM）
-// 尋寶面板標題的圖示（2026-11-18）：這三個換成 PulsoIcon，其他照原樣
+// 尋寶面板標題的圖示（2026-11-18）：這幾個換成 PulsoIcon，其他照原樣
 function _scnQuestIc(icon) {
-  const n = ({ '🧭': 'compass', '🎉': 'party-popper', '✅': 'circle-check' })[icon];
+  const n = ({ '🧭': 'compass', '🎉': 'party-popper', '✅': 'circle-check', '📍': 'map-pin', '⚠️': 'triangle-alert', '🍜': 'noodles', '📋': 'clipboard-list' })[icon];
   return n ? _scnIc(n, icon) : icon;
 }
-function scnShowQuestPanel(icon, title, bodyHtml) {
+// opt.retry＝「活動.任務.密碼」：多一顆「再試一次」；opt.close === false：處理中，先不給關閉鈕
+function scnShowQuestPanel(icon, title, bodyHtml, opt = {}) {
   const cp = document.getElementById('cpContent');
   if (!cp) return;
   cp.innerHTML =
     `<div class="cp-section-title" style="font-size:16px">${_scnQuestIc(icon)} ${_scnEsc(title)}</div>` +
     (bodyHtml || '') +
-    `<button class="cp-redeem-btn" id="scnQuestClose" style="width:100%;margin-top:14px">關閉</button>`;
-  const btn = document.getElementById('scnQuestClose');
-  if (btn) btn.addEventListener('click', scnCloseCustomerPanel);
+    (opt.retry ? `<button class="cp-redeem-btn" id="scnQuestRetry" style="width:100%;margin-top:14px">再試一次</button>` : '') +
+    (opt.close === false ? '' : `<button class="cp-redeem-btn" id="scnQuestClose" style="width:100%;margin-top:${opt.retry ? '8px;background:var(--stone)' : '14px'}">關閉</button>`);
+  document.getElementById('scnQuestClose')?.addEventListener('click', scnCloseCustomerPanel);
+  document.getElementById('scnQuestRetry')?.addEventListener('click', () => scnRunQuest(opt.retry));
   document.getElementById('cpBackdrop').classList.add('open');
   document.getElementById('customerPanel').classList.add('open');
 }

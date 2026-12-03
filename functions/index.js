@@ -1,11 +1,13 @@
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { onSchedule }        = require('firebase-functions/v2/scheduler');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const logger                = require('firebase-functions/logger');
 const { initializeApp }     = require('firebase-admin/app');
 const { getFirestore, FieldValue, FieldPath, Timestamp } = require('firebase-admin/firestore');
 const { getMessaging }      = require('firebase-admin/messaging');
 const { getStorage, getDownloadURL } = require('firebase-admin/storage');
 const { runRazuru }         = require('./razuru');
+const { runQuestCheckin }   = require('./quest');
 
 initializeApp();
 
@@ -24,6 +26,17 @@ exports.razuruHourly = onSchedule(
       now: new Date(),
       log: logger,
     });
+  }
+);
+
+// 尋寶立牌打卡（2026-12）：會員掃立牌 QR 後由前台 js/scan.js 呼叫；檢查密碼、期間、定位、順序、間隔，過了才記。
+// 放 asia-east1（跟 Firestore 同區），不跟另外兩支放 us-central1：每次要讀好幾份文件，跨太平洋會慢。
+// 細節見 quest.js、ramen-finder-notes/scan-module.md「尋寶立牌」。
+exports.questCheckin = onCall(
+  { region: 'asia-east1', timeoutSeconds: 30, memory: '256MiB', maxInstances: 5 },
+  async req => {
+    if (!req.auth) throw new HttpsError('unauthenticated', '請先登入');
+    return runQuestCheckin({ db: getFirestore(), FieldValue, uid: req.auth.uid, data: req.data, now: new Date(), log: logger });
   }
 );
 

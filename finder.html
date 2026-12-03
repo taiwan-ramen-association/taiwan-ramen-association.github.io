@@ -24,6 +24,22 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
+<script>
+// 尋寶立牌 QR（2026-12-03）：網址帶 quest=活動.任務.密碼。密碼不能留在網址列，也不能送進 GA4，所以排在 GA 前面：
+// 先收起來（登入流程跑完由 js/scan.js scnQuestResume 接著做），再把網址換成任務頁。存取格式同 js/scan.js
+(function () {
+  try {
+    var u = new URL(location.href), q = (u.searchParams.get('quest') || '').trim().slice(0, 200);
+    if (!q) return;
+    window._questPending = { q: q, t: Date.now() };
+    try { sessionStorage.setItem('questPending', JSON.stringify(window._questPending)); } catch (e) {}
+    u.searchParams.delete('quest');
+    u.searchParams.delete('openExternalBrowser');   // 給 LINE 看的：改用手機的瀏覽器開
+    u.searchParams.set('page', 'challenges');
+    history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+  } catch (e) {}
+})();
+</script>
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-D5PB53XF7P"></script>
 <script>

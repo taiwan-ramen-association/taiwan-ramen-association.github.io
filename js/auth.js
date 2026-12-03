@@ -473,6 +473,7 @@ auth.onAuthStateChanged(async user => {
       render();
       checkUnreadBadge();
       if (typeof applyDeepLinkOnce === 'function') applyDeepLinkOnce();
+      if (typeof scnQuestResume === 'function') scnQuestResume();   // 立牌 QR 網址帶來的尋寶，接著做（js/scan.js）
       if (_memberSlowOrFailed) _queueMemberFailToast();
 
       // 登入後背景重抓「受登入狀態影響」的資料，不 reload、不跳頁（登出才 reload）。
@@ -531,6 +532,7 @@ auth.onAuthStateChanged(async user => {
         document.getElementById('mainContent').classList.add('mc-show');
         render();
         if (typeof applyDeepLinkOnce === 'function') applyDeepLinkOnce();
+        if (typeof scnQuestResume === 'function') scnQuestResume();   // 沒登入：開登入視窗，登入完自動完成
       } else {
         showBetaGate(GATE_MSG_NOT_LOGGED_IN, GATE_SHOW_LOGIN_BTN);
       }
@@ -560,6 +562,7 @@ auth.onAuthStateChanged(async user => {
     if (user) _queueMemberFailToast();
     // 深連結（2026-11-11）：登入流程出錯也算「身分確定了」，等登入結果的分頁（收藏等）不必等到 10 秒逾時
     if (typeof applyDeepLinkOnce === 'function') applyDeepLinkOnce();
+    if (typeof scnQuestResume === 'function') scnQuestResume();
   } finally {
     clearTimeout(_memberWatchdog);
     _authEnd();
