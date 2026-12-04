@@ -2983,7 +2983,7 @@ function icToast(el, msg) {
 
 <!-- Bottom Navigation Bar -->
 <div id="tosBanner" style="display:none">
-  <span>繼續使用本服務，即表示您同意本協會的 <a href="terms.html" target="_blank">使用者條款</a>（2026/11/18 更新：新增 5.9「對外公開顯示的資料」）。本網站使用 Google Analytics 改善服務體驗。</span>
+  <span>繼續使用本服務，即表示您同意本協會的 <a href="terms.html" target="_blank">使用者條款</a>（2026/12/4 更新：新增尋寶與每日猜謎的資料說明、禁止活動作弊）。本網站使用 Google Analytics 改善服務體驗。</span>
   <button id="tosBannerBtn">我知道了</button>
 </div>
 <!-- 五顆一開頁就顯示（2026-11-17；以前收藏／社群／任務要等登入流程跑完才出現，中間出錯就永遠不出現）；
@@ -3146,7 +3146,7 @@ function icToast(el, msg) {
       </div>
       <div class="fmod-section">
         <p class="fmod-section-title">個資蒐集聲明</p>
-        <p>我們蒐集您在本站的踩點紀錄、收藏清單及評論，不會販售或提供予第三方。</p>
+        <p>我們蒐集您在本站的踩點紀錄、收藏清單、評論及活動與猜謎紀錄，不會販售或提供予第三方。</p>
       </div>
       <div class="fmod-section">
         <p class="fmod-section-title">資料存放</p>
@@ -4364,11 +4364,12 @@ loadData();
 
 // ── TOS 同意橫幅 ───────────────────────────────────────────────────────────
 (function () {
-  if (localStorage.getItem('tos_agreed_v4')) return;
+  // 2026-12-04：條款改版（尋寶、每日猜謎的資料說明、禁止活動作弊）→ v5，大家再看一次橫幅
+  if (localStorage.getItem('tos_agreed_v5')) return;
   const banner = document.getElementById('tosBanner');
   banner.style.display = 'flex';
   document.getElementById('tosBannerBtn').addEventListener('click', () => {
-    localStorage.setItem('tos_agreed_v4', '1');
+    localStorage.setItem('tos_agreed_v5', '1');
     banner.style.transition = 'opacity 0.3s ease';
     banner.style.opacity = '0';
     setTimeout(() => banner.remove(), 350);
