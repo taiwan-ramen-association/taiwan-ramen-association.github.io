@@ -465,8 +465,11 @@ async function scnVerifyChallengeTask(custUid, challengeId, taskId) {
 //   手機相機、LINE 掃：開 finder → <head> 的小腳本把 quest 收進 sessionStorage、從網址拿掉（不進 GA4）
 //                      → js/auth.js 登入流程跑完呼叫 scnQuestResume()
 //   finder 右上角的掃描鈕：掃到同一個網址直接做（scnHandleScannedText → _scnQuestParam）
+//   兩條路都進 scnRunQuest()：先讀活動，還沒開始／已經結束就直接說，不要求登入、不抓定位（2026-12-04，_scnQuestGate）；
+//   其他情況：沒登入開登入視窗（登入完 js/auth.js 會再呼叫 scnQuestResume()），已登入抓定位、呼叫函式
 // 檢查全部在雲端函式 questCheckin（functions/quest.js）：密碼、期間、離店距離、順序、兩站間隔；
-// 會員端不能自己寫 questCheckins（firestore.rules）。這裡只負責拿定位、呼叫、照 status 顯示。
+// 會員端不能自己寫 questCheckins（firestore.rules）。這裡只負責拿定位、呼叫、照 status 顯示
+// （前台先看期間只是讓人不用白登入、白等定位；算不算數還是函式說了算）。
 
 // 掃到的文字是不是立牌網址 → 回傳「活動.任務.密碼」，不是就回 ''
 function _scnQuestParam(text) {
@@ -496,24 +499,93 @@ function _scnQuestPending() {
 }
 
 // js/auth.js 登入流程跑完時呼叫（已登入、沒登入、出錯三條路都會）：網址帶來的立牌接著做。
-// 在登入流程裡面跑，所以自己接住錯誤，不能讓登入跟著失敗
+// 在登入流程裡面跑，所以自己接住錯誤，不能讓登入跟著失敗。
+// 沒登入也交給 scnRunQuest()：活動還沒開始／已經結束就直接說，其他情況才開登入視窗
 function scnQuestResume() {
   try {
     const q = _scnQuestPending();
     if (!q || _scnQuestBusy) return;
-    if (auth.currentUser) { scnRunQuest(q); return; }
-    // 沒登入：開登入視窗，多一行說明。登入完 js/auth.js 會再呼叫這裡
-    const head = document.querySelector('#privacyModal .fmod-header');
-    if (head && !document.getElementById('scnQuestLoginHint')) {
-      const p = document.createElement('p');
-      p.id = 'scnQuestLoginHint';
-      p.className = 'fmod-subtitle';
-      p.style.cssText = 'color:var(--red);font-weight:700;margin-top:6px';
-      p.textContent = '登入後會自動完成這一站尋寶，不用重掃';
-      head.appendChild(p);
-    }
-    openPrivacyModal();
+    scnRunQuest(q).catch(e => console.error('[scan] 尋寶接續失敗', e));
   } catch (e) { console.error('[scan] 尋寶接續失敗', e); }
+}
+
+// 沒登入：開登入視窗，多一行說明。登入完 js/auth.js 會再呼叫 scnQuestResume()
+function _scnQuestAskLogin() {
+  const head = document.querySelector('#privacyModal .fmod-header');
+  if (head && !document.getElementById('scnQuestLoginHint')) {
+    const p = document.createElement('p');
+    p.id = 'scnQuestLoginHint';
+    p.className = 'fmod-subtitle';
+    p.style.cssText = 'color:var(--red);font-weight:700;margin-top:6px';
+    p.textContent = '登入後會自動完成這一站尋寶，不用重掃';
+    head.appendChild(p);
+  }
+  openPrivacyModal();
+}
+
+// ── 還沒開始／已經結束的立牌：掃了直接說（2026-12-04，annual-points-system.md §四 T1）─────────
+// 不要求登入、不抓定位。期間照函式 functions/quest-core.js 的 phaseOf()：台灣日期，結束當天還算期間內。
+// 只給「沒登入」和「已登入、確定不是 admin」的人：admin 要驗收（活動開始前掃＝函式回 dryrun、不記錄）；
+// 身分不確定（登入流程出錯、會員資料沒讀到）交給函式判斷。草稿只有 admin 讀得到 → 讀不到就照原流程。
+// 測試：ramen-finder-notes/tests/quest-gate.test.js
+const SCN_QUEST_ID_RE   = /^[A-Za-z0-9_-]{1,60}$/;   // 活動 ID 的格式（同 functions/quest-core.js 的 ID_RE）
+const SCN_QUEST_READ_MS = 4000;                       // 讀活動最多等這麼久，逾時照原流程
+
+// 純函式（不碰 DOM、不讀 Firestore）：ch＝活動文件（讀不到＝null）、nowMs＝現在（毫秒）、viewer＝_scnQuestViewer()
+// → { phase: 'before', start: 'YYYY-MM-DD' }＝還沒開始、{ phase: 'after' }＝已經結束、null＝照原流程
+function _scnQuestGate(ch, nowMs, viewer) {
+  if (!ch || typeof ch !== 'object' || (viewer !== 'guest' && viewer !== 'member') || typeof nowMs !== 'number') return null;
+  const tw = new Date(nowMs + 8 * 3600000);   // 台灣 UTC+8，沒有日光節約
+  if (isNaN(tw)) return null;
+  const day = tw.toISOString().slice(0, 10);
+  const ymd = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : '');
+  const start = ymd(ch.period && ch.period.start), end = ymd(ch.period && ch.period.end);
+  if (ch.status === 'ended' || (ch.status === 'active' && end && day > end)) return { phase: 'after' };
+  if (ch.status === 'active' && start && day < start) return { phase: 'before', start };
+  return null;   // 進行中；草稿（就算讀得到）也交給函式
+}
+
+// 掃的人：guest＝沒登入、member＝已登入而且確定不是 admin、admin、unknown＝已登入但身分還不確定（js/auth.js 的 _memberRoleKnown）
+function _scnQuestViewer() {
+  if (!auth.currentUser) return 'guest';
+  if (typeof _memberRoleKnown === 'undefined' || !_memberRoleKnown) return 'unknown';
+  return currentUserRole === 'admin' ? 'admin' : 'member';
+}
+
+// 現在時間（毫秒）：finder 有 serverNow()（用 data.json 回應的伺服器時間校正過）就用它，不然用手機時間
+function _scnQuestNow() {
+  try {
+    const t = typeof serverNow === 'function' ? serverNow().getTime() : NaN;
+    if (Number.isFinite(t)) return t;
+  } catch (e) {}
+  return Date.now();
+}
+
+// 讀活動文件：上架、已結束的任何人都讀得到（沒登入也行），草稿只有 admin。
+// 讀不到（草稿、不存在）、出錯、逾時都回 null＝照原流程，交給函式判斷
+async function _scnQuestReadChallenge(cid) {
+  if (!SCN_QUEST_ID_RE.test(cid)) return null;
+  let timer = null;
+  try {
+    const late = new Promise(resolve => { timer = setTimeout(() => resolve(null), SCN_QUEST_READ_MS); });
+    const read = db.collection('challenges').doc(cid).get().then(s => (s.exists ? s.data() : null));
+    return await Promise.race([read, late]);
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// 還沒開始／已經結束：忘掉暫存的立牌（不然登入後 js/auth.js 會再跑一次），直接顯示
+function _scnQuestShowGate(gate) {
+  _scnQuestForget();
+  document.getElementById('scnQuestLoginHint')?.remove();
+  if (gate.phase === 'before') {
+    scnShowQuestPanel('🧭', '這檔尋寶還沒開始', _scnQuestText(`這檔尋寶 ${_scnEsc(gate.start)} 開始，到時候再掃一次`));
+  } else {
+    scnShowQuestPanel('🧭', '這檔尋寶已經結束了', _scnQuestText('謝謝參加，請留意下一檔活動'));
+  }
 }
 
 // 定位：要新的、高精度的。手機第一筆常是基地台定位（誤差幾百公尺到幾公里），
@@ -574,7 +646,22 @@ async function scnRunQuest(q) {
     return;
   }
   _scnQuestRemember(q);   // 中途重新整理、定位沒過，回來會接著做；有結果才忘掉
-  if (!auth.currentUser) { scnQuestResume(); return; }
+  // 活動還沒開始／已經結束：直接說，不要求登入、不抓定位（admin、身分不確定的人不走這裡，見 _scnQuestGate 上面的說明）
+  const viewer = _scnQuestViewer();
+  if (viewer === 'guest' || viewer === 'member') {
+    _scnQuestBusy = true;
+    if (viewer === 'member') scnShowQuestPanel('📍', '正在確認這一站', _scnQuestText('請稍候…'), { close: false });
+    let gate = null;
+    try {
+      gate = _scnQuestGate(await _scnQuestReadChallenge(cid), _scnQuestNow(), viewer);
+    } catch (e) {
+      console.error('[scan] 尋寶期間判斷失敗', e);
+    } finally {
+      _scnQuestBusy = false;
+    }
+    if (gate) { _scnQuestShowGate(gate); return; }
+  }
+  if (!auth.currentUser) { _scnQuestAskLogin(); return; }
   document.getElementById('scnQuestLoginHint')?.remove();
   _scnQuestBusy = true;
   scnShowQuestPanel('📍', '正在確認這一站',
