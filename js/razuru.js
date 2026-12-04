@@ -9,7 +9,7 @@
 // 規格：ramen-finder-notes/daily-puzzle-system.md §三、§四；欄位與 localStorage：puzzle-schema.md §一、§四
 // 讀：meta/puzzleSettings（上線日、分類文字）、puzzleDays/{今天}、users/{uid}（finder 還不知道身分時才讀）、
 //     puzzleResults/{uid}（登入時）；算連勝時可能多讀幾天的 puzzleDays（看那天有沒有題目）
-// 寫：puzzleResults/{uid}（登入、正式題）；localStorage razuru_results_v1、razuru_play_v1、razuru_rules_seen_v1
+// 寫：puzzleResults/{uid}（登入、正式題；警示用戶不寫，2026-12-04）；localStorage razuru_results_v1、razuru_play_v1、razuru_rules_seen_v1
 // 獎章：成績存進帳號後叫 finder 的 badgesOnAction('puzzle')（js/badges.js；Razuru 連勝、遊玩，2026-12-02）
 // GA4：puzzle_view、puzzle_play、puzzle_finish、puzzle_share、shop_page_open（source＝puzzle）、puzzle_login
 //     （打開面板的 razuru_open 在 finder.html 送）
@@ -1278,9 +1278,16 @@
   }
 
   // 沒登入：成績下方灰色小字＋「登入即可保存」按鈕（規格 §三「登入與成績」）
+  // 警示用戶：同一句「您的帳號目前受到限制」（js/challenges.js、js/stamps.js），下面說成績只存在這台裝置，不放登入鈕
   function renderSave() {
     const box = $('pzRvSave');
     if (!S.number) { box.hidden = true; return; }
+    if (restricted()) {
+      box.innerHTML = '您的帳號目前受到限制<br>'
+        + (S.noStorage ? '這台裝置的瀏覽器不能存成績。' : '成績只存在這台裝置，清除瀏覽資料後會消失。');
+      box.hidden = false;
+      return;
+    }
     if (S.user) {
       box.textContent = S.saveFailed ? '成績暫時存在這台裝置，下次打開這頁會再存到帳號。' : '';
       box.hidden = !S.saveFailed;
@@ -1418,12 +1425,21 @@
     }, 1500);
   }
 
+  // 警示用戶（2026-12-04，annual-points-system.md T5）：照樣能玩，成績照訪客的方式只存在這台裝置，不寫進帳號（firestore.rules 也擋）。
+  // 看 finder 已經讀好的身分（js/auth.js：_memberRoleKnown 是 true 時 isWarned 才可信）；還不知道就照一般會員去寫，
+  // 被規則擋下就跟寫入失敗一樣先存在這台裝置
+  function restricted() {
+    return !!S.user && typeof _memberRoleKnown !== 'undefined' && _memberRoleKnown === true
+      && typeof isWarned !== 'undefined' && isWarned === true
+      && !!auth.currentUser && auth.currentUser.uid === S.user.uid;
+  }
+
   // 記一題成績，回傳最新成績（顯示用）。試玩日沒有題號，不記。
-  // 會員：先讀帳號上的再寫回（兩台裝置都在玩也不會蓋掉對方），寫不進去就先存這台裝置、下次打開再合併；訪客：只存這台裝置
+  // 會員：先讀帳號上的再寫回（兩台裝置都在玩也不會蓋掉對方），寫不進去就先存這台裝置、下次打開再合併；訪客、警示用戶：只存這台裝置
   // extra＝{ m, p }：猜中分店或只有品牌、題目代號（年度積分用，2026-12-03；puzzle-schema.md §一 4.）
   async function recordResult(number, n, solved, extra) {
     if (!number) return null;
-    if (S.user) {
+    if (S.user && !restricted()) {
       try {
         const base = await readAccount();
         if (base.results[number]) { S.saveFailed = false; return base; }   // 已經記過（別台裝置、或重新整理）
@@ -1449,7 +1465,9 @@
   }
 
   // 登入時：這台裝置上的成績（訪客時玩的、或寫入失敗暫存的）併進帳號，成功才刪。回傳有沒有搬過去
+  // 警示用戶不併（成績留在這台裝置）
   async function syncDevice() {
+    if (restricted()) return false;
     const local = rzCleanStats(lsGet(LS_RESULTS));
     if (!local) return false;
     if (!Object.keys(local.results).length) { lsDel(LS_RESULTS); return false; }
