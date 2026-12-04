@@ -354,11 +354,22 @@ function rzWithResult(results, number, n, solved, extra) {
 function rzMergeResults(account, device) {
   return rzCapResults(Object.assign({}, rzCleanResults(device), rzCleanResults(account)));
 }
+// 作廢的題號（meta/puzzleSettings.voidNumbers；2026-12-04，annual-points-system.md T2）：題目出問題（答案標錯、系統故障、
+// 出題那天店家已經歇業）由理事會決議作廢，下架的日子也自動算作廢——那天所有人不算分、不算遊玩，連勝、連續遊玩跳過不中斷。
+// 回傳題號的 Set（只收正整數）；設定讀不到時是空的
+function rzVoidSet(settings) {
+  var out = new Set();
+  var arr = settings && Array.isArray(settings.voidNumbers) ? settings.voidNumbers : [];
+  arr.forEach(function (n) { if (Number.isInteger(n) && n > 0) out.add(n); });
+  return out;
+}
 // 連勝、連續遊玩：從最後一題往回數。沒題目的日子（休息日、已下架）跳過、不中斷。
 // 那天有沒有題目要讀 puzzleDays 才知道，交給 isRest(題號)（async，true＝沒題目）；
-// 最多問 RZ_REST_LOOKBACK 次，問完還沒斷就停在那裡。prev：沿用舊的最高紀錄
-async function rzComputeStats(results, prev, isRest) {
+// 最多問 RZ_REST_LOOKBACK 次，問完還沒斷就停在那裡。prev：沿用舊的最高紀錄（不回頭重算，作廢只會讓連勝接起來、不會變少）
+// voids：作廢的題號（rzVoidSet）——就算有成績也跳過：不算一場、不中斷，也不佔往回問的次數
+async function rzComputeStats(results, prev, isRest, voids) {
   var res = rzCapResults(rzCleanResults(results));
+  var skip = voids && typeof voids.has === 'function' ? voids : new Set();
   var out = rzEmptyStats();
   out.results = res;
   out.maxStreak = rzCount(prev && prev.maxStreak);
@@ -368,6 +379,7 @@ async function rzComputeStats(results, prev, isRest) {
   var last = Math.max.apply(null, nums);
   var play = 0, win = 0, winOpen = true, asked = 0;
   for (var n = last; n >= 1; n--) {
+    if (skip.has(n)) continue;
     var r = res[n];
     if (r) {
       play++;

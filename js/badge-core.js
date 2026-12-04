@@ -104,13 +104,17 @@ function _badgeTier(value, thresholds) {
 
 // Razuru 獎章（2026-12-02）：puzzleResults/{uid} 文件 → 最長連勝 maxStreak、玩過的題數 plays（results 的筆數，
 // key 是正整數題號才算；猜中、沒猜中都算）。前台 badges.js、後台「重算等級」共用，兩邊數法才會一樣
-function badgePuzzleStats(doc) {
+// voidNumbers（選填，2026-12-04）：meta/puzzleSettings.voidNumbers 作廢的題號（下架的日子也在裡面），玩過也不算
+//   ——annual-points-system.md T2「那天所有人不算遊玩次數」，剛好卡在門檻的人會掉一級（August 同意照算）。
+//   最長連勝照存的 maxStreak（不回頭重算；作廢只會讓連勝接起來、不會變少），所以連勝獎章不會因作廢掉級
+function badgePuzzleStats(doc, voidNumbers) {
   const d = (doc && typeof doc === 'object') ? doc : {};
   const r = (d.results && typeof d.results === 'object') ? d.results : {};
   const ms = Number(d.maxStreak);
+  const skip = new Set((Array.isArray(voidNumbers) ? voidNumbers : []).filter(n => Number.isInteger(n) && n > 0).map(String));
   return {
     maxStreak: Number.isInteger(ms) && ms > 0 ? ms : 0,
-    plays: Object.keys(r).filter(k => /^[1-9]\d*$/.test(k) && r[k] && typeof r[k] === 'object').length,
+    plays: Object.keys(r).filter(k => /^[1-9]\d*$/.test(k) && r[k] && typeof r[k] === 'object' && !skip.has(k)).length,
   };
 }
 

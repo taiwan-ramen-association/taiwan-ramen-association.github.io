@@ -7,7 +7,7 @@
 // 計算都在 js/puzzle-core.js（測試：ramen-finder-notes/tests/razuru-puzzle.test.js）。
 // 照片是 3×3 拼圖（2026-12-01 起取代馬賽克）：下方「3×3 拼圖板」Board 畫每一階、播動畫、一階一階載照片。
 // 規格：ramen-finder-notes/daily-puzzle-system.md §三、§四；欄位與 localStorage：puzzle-schema.md §一、§四
-// 讀：meta/puzzleSettings（上線日、分類文字）、puzzleDays/{今天}、users/{uid}（finder 還不知道身分時才讀）、
+// 讀：meta/puzzleSettings（上線日、分類文字、作廢的題號）、puzzleDays/{今天}、users/{uid}（finder 還不知道身分時才讀）、
 //     puzzleResults/{uid}（登入時）；算連勝時可能多讀幾天的 puzzleDays（看那天有沒有題目）
 // 寫：puzzleResults/{uid}（登入、正式題；警示用戶不寫，2026-12-04）；localStorage razuru_results_v1、razuru_play_v1、razuru_rules_seen_v1
 // 獎章：成績存進帳號後叫 finder 的 badgesOnAction('puzzle')（js/badges.js；Razuru 連勝、遊玩，2026-12-02）
@@ -122,7 +122,7 @@
         <li>⬜ 超過 50 公里</li>
       </ul>
       <h4>成績</h4>
-      <p>連勝是連續過關的天數；連續遊玩是每天至少猜一次或跳過一次就算。沒有題目的日子不影響。不登入也能玩，成績存在這台裝置；登入後存到帳號。</p>
+      <p>連勝是連續過關的天數；連續遊玩是每天至少猜一次或跳過一次就算。沒有題目、作廢的日子不影響。不登入也能玩，成績存在這台裝置；登入後存到帳號。</p>
       <button type="button" class="pz-cta pz-modal-ok" id="pzRulesOk">開始猜</button>
     </div>
   </div>`;
@@ -393,8 +393,12 @@
     const d = snap.data();
     if (d.status !== 'live') {
       const no = Number.isInteger(d.number) && d.number > 0 ? '#' + d.number + ' ' : '';
-      showState(`<div class="pz-state-icon">🙇</div><p><b>${esc(no)}本題已下架</b></p>
-        <p class="pz-sub">今天不補新題，明天見！</p><p class="pz-sub" id="pzStateNext"></p>`);
+      // 作廢（2026-12-04）：題目出了問題，理事會決議這天不算；照片、答案還在，但不給玩
+      showState(d.status === 'void'
+        ? `<div class="pz-state-icon">🙇</div><p><b>${esc(no)}本題作廢</b></p>
+          <p class="pz-sub">這題出了問題，今天所有人不算分、不算遊玩，連勝不受影響。明天見！</p><p class="pz-sub" id="pzStateNext"></p>`
+        : `<div class="pz-state-icon">🙇</div><p><b>${esc(no)}本題已下架</b></p>
+          <p class="pz-sub">今天不補新題，明天見！</p><p class="pz-sub" id="pzStateNext"></p>`);
       startCountdown($('pzStateNext'));
       return;
     }
@@ -1390,7 +1394,10 @@
   if (skipLogin) skipLogin.addEventListener('click', () => ssDel(SS_LOGIN));
 
   // ── 成績 ──
-  // 那天有沒有題目（休息日、已下架＝沒有）：算連勝用，讀過就記住
+  // 作廢的題號（設定裡的清單）。puzzle-core.js 沒有版本參數，上線後約 1 小時新舊檔可能混用：
+  // 舊的 puzzle-core 沒有 rzVoidSet、rzComputeStats 也不收第 4 個參數，這時照舊算（只是暫時不跳過作廢日），不要讓存成績出錯
+  const voidsNow = () => (typeof rzVoidSet === 'function' ? rzVoidSet(S.settings) : undefined);
+  // 那天有沒有題目（休息日、已下架、作廢＝沒有）：算連勝用，讀過就記住。作廢的題號平常看設定的清單（rzVoidSet）就跳過，這裡是保險
   const restCache = {};
   async function isRest(n) {
     if (n in restCache) return restCache[n];
@@ -1399,7 +1406,7 @@
     if (typeof launch === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(launch)) {
       try {
         const snap = await db.collection('puzzleDays').doc(rzDayOfNumber(launch, n)).get();
-        rest = !snap.exists || snap.data().status === 'withdrawn';
+        rest = !snap.exists || snap.data().status === 'withdrawn' || snap.data().status === 'void';
       } catch (e) {
         rest = false;   // 讀不到就當那天有題目：連勝寧可斷，也不亂加
       }
@@ -1443,7 +1450,7 @@
       try {
         const base = await readAccount();
         if (base.results[number]) { S.saveFailed = false; return base; }   // 已經記過（別台裝置、或重新整理）
-        const next = await rzComputeStats(rzWithResult(base.results, number, n, solved, extra), base, isRest);
+        const next = await rzComputeStats(rzWithResult(base.results, number, n, solved, extra), base, isRest, voidsNow());
         await writeAccount(next);
         S.saveFailed = false;
         return next;
@@ -1454,7 +1461,7 @@
     }
     const local = rzCleanStats(lsGet(LS_RESULTS)) || rzEmptyStats();
     if (local.results[number]) return local;
-    const next = await rzComputeStats(rzWithResult(local.results, number, n, solved, extra), local, isRest);
+    const next = await rzComputeStats(rzWithResult(local.results, number, n, solved, extra), local, isRest, voidsNow());
     if (!lsSet(LS_RESULTS, next)) S.noStorage = true;
     return next;
   }
@@ -1477,7 +1484,7 @@
         maxStreak: Math.max(base.maxStreak, local.maxStreak),
         maxPlayStreak: Math.max(base.maxPlayStreak, local.maxPlayStreak),
       };
-      const next = await rzComputeStats(rzMergeResults(base.results, local.results), prev, isRest);
+      const next = await rzComputeStats(rzMergeResults(base.results, local.results), prev, isRest, voidsNow());
       await writeAccount(next);
       lsDel(LS_RESULTS);
       return true;

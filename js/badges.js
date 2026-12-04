@@ -80,10 +80,16 @@ function _bdgLoadCounts() {
     : Promise.resolve({});
   // Razuru（2026-12-02）：設定裡有這些來源才讀，沒有就一次都不多讀。連勝、遊玩讀本人的 puzzleResults 1 筆；
   // 出題數用 count 查詢（規則准出題者查自己的題目；SDK 沒有 count 就照評論的做法查到最高門檻為止）
+  // 遊玩次數要扣掉作廢的題號（2026-12-04）：有「遊玩」獎章才多讀 meta/puzzleSettings 1 筆；讀不到就照算、不比對新獎章
   const has = src => cfg.badges.some(b => b.source === src);
+  const voids = has('puzzle_plays')
+    ? db.collection('meta').doc('puzzleSettings').get()
+        .then(s => (s.exists ? s.data().voidNumbers : null))
+        .catch(e => { ok = false; console.warn('[badges] Razuru 設定讀取失敗', e); return null; })
+    : Promise.resolve(null);
   const results = (has('puzzle_streak') || has('puzzle_plays'))
-    ? db.collection('puzzleResults').doc(uid).get()
-        .then(s => badgePuzzleStats(s.exists ? s.data() : null))
+    ? Promise.all([db.collection('puzzleResults').doc(uid).get(), voids])
+        .then(([s, v]) => badgePuzzleStats(s.exists ? s.data() : null, v))
         .catch(e => { ok = false; console.warn('[badges] Razuru 成績讀取失敗', e); return badgePuzzleStats(null); })
     : Promise.resolve(badgePuzzleStats(null));
   const madeQ = has('puzzle_made') ? db.collection('puzzles').where('createdBy', '==', uid).where('status', '==', 'approved') : null;
