@@ -2105,6 +2105,27 @@
   .bdg-sheet-actions { margin-top: 18px; display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
   .bdg-btn { padding: 8px 18px; border-radius: 999px; border: 1px solid #e8c9c2; background: #fff5f3; color: #b03a2e; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
   .bdg-btn.on { background: var(--red); border-color: var(--red); color: #fff; }
+  /* 年度積分（2026-12-06，annual-points-system.md T8；js/badges.js）：面板最上面一塊，點分數看明細（共用詳細資訊的底板） */
+  .bdg-annual { margin-top: 12px; padding: 12px; border-radius: 14px; background: linear-gradient(90deg, #fff7e6, #fff1ee); border: 1px solid #f0d9c0; }
+  .bdg-annual-main { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; font-family: inherit; color: inherit; }
+  .bdg-annual-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .bdg-annual-title { font-size: 14px; font-weight: 700; color: #3a2a20; }
+  .bdg-annual-more { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--red); white-space: nowrap; }
+  .bdg-annual-total { display: block; margin-top: 4px; font-size: 13px; color: #8a7a70; }
+  .bdg-annual-total b { font-size: 26px; font-weight: 800; color: #8a3b2e; }
+  .bdg-annual-srcs { display: block; margin-top: 2px; font-size: 12px; color: #8a7a70; }
+  .bdg-annual-msg { margin-top: 6px; font-size: 13px; color: #8a7a70; }
+  .bdg-annual .bdg-grid { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #ecd5bd; }
+  .bdg-an-total { margin-top: 6px; font-size: 13px; color: var(--stone); }
+  .bdg-an-total b { font-size: 28px; font-weight: 800; color: var(--ink); }
+  .bdg-an-src { margin: 14px auto 0; max-width: 320px; padding-top: 10px; border-top: 1px solid var(--line); text-align: left; }
+  .bdg-an-src-head { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 700; color: var(--ink); }
+  .bdg-an-foot { margin-top: 16px; }
+  body.dark .bdg-annual { background: linear-gradient(90deg, #2a2217, #2b1d1a); border-color: #4a3826; }
+  body.dark .bdg-annual-title { color: var(--ink); }
+  body.dark .bdg-annual-total, body.dark .bdg-annual-srcs, body.dark .bdg-annual-msg { color: var(--stone); }
+  body.dark .bdg-annual-total b { color: #e0b060; }
+  body.dark .bdg-annual .bdg-grid { border-top-color: #4a3826; }
   body.dark #badgeStrip, body.dark .bdg-profile { background: linear-gradient(90deg, #2a2217, #2b1d1a); border-color: #4a3826; }
   body.dark .bdg-strip-title, body.dark .bdg-profile-name { color: var(--ink); }
   body.dark .bdg-strip-sub, body.dark .bdg-profile-sub, body.dark .bdg-feat-head { color: var(--stone); }

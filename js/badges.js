@@ -4,12 +4,13 @@
 // 計算在 js/badge-core.js（與後台「重算等級」共用）、圖卡在 js/badge-card.js；規格見 ramen-finder-notes/achievement-system.md §六、§七
 // 依賴全域變數：
 //   db, auth, stampMap, ALL_DATA, NON_ACTIVE_DATA, currentDisplayName, BADGE_CARD_THEMES,
-//   _chChallenges, _chUserProgress, _chPendingTaskIds, _chProgressUid, _dataLoaded
+//   _chChallenges, _chUserProgress, _chPendingTaskIds, _chProgressUid, _chQuestCheckins, _chQuestUid, _dataLoaded
 // 依賴全域函式：
 //   badgeMergeConfig, badgeCompute, badgePuzzleStats, badgeTierName, badgeTitleText, badgeAutoFeatured, badgeNewSince, badgePointsAt, badgeCardRender,
+//   annualMergeConfig, annualComputeAll, annualYearOfMs（年度積分，2026-12-06；快取裡的舊版 badge-core.js 沒有＝這次不顯示年度積分）,
 //   canView, canUse, escapeHtml, showStampToast, showAccessToast, openPrivacyModal, _onDataLoaded, _onBdAnimDone
 // 提供全域函式：
-//   badgesSetUser, badgesRefresh, badgesOpenPanel, badgesClosePanel, badgesOnAction
+//   badgesSetUser, badgesRefresh, badgesOpenPanel, badgesClosePanel, badgesOnAction, badgesAnnualConfig（js/razuru.js 也用）
 
 // 圖示（2026-11-18）：finder.html 有 icHtml（PulsoIcon 圖示表）就畫線條圖示；
 // 沒有（快取裡的舊版 finder.html）就照舊用 emoji／字元
@@ -34,6 +35,9 @@ let _bdgSeenWait   = false;   // 正在等上面那個時機
 let _bdgCompared   = false;   // 這次開網頁比對過了（之後跳的視窗都算自己操作觸發）
 let _bdgPopup      = null;    // 慶祝視窗開著時的內容 { kind:'new'|'summary', items:[{ b, from }] }
 let _bdgShare      = null;    // 分享圖卡預覽開著時：{ source, fresh, theme, seq, url, file, mode }
+let _bdgAnnualCfg  = null;    // 年度積分設定（meta/annualConfig 合併後；讀成功才有，整個 session 讀一次）
+let _bdgAnnualLoad = null;    // 年度積分設定讀取中的 Promise（讀完就清掉：失敗的下次再讀）
+let _bdgAnnual     = null;    // 最近一次算的年度積分：annualComputeAll 的結果＋ready（資料到齊）；null＝沒有（沒登入、設定讀不到）
 
 const BDG_FEATURED_MAX = 6;
 const BDG_CARD_FILE    = 'taiwan-ramen-badges.png';
@@ -60,6 +64,21 @@ function _bdgLoadConfig() {
   return _bdgConfigLoad;
 }
 
+// 年度積分設定（2026-12-06，annual-points-system.md §四 T8）：存了＝公布。登入的人才讀（年度積分只有本人看得到）；
+// 讀成功一次就記住（同 achievementConfig），讀不到回 null、下次再讀。Razuru「這題今年算過了」也用這份（js/razuru.js）。
+// 快取裡的舊版 badge-core.js 沒有年度積分的函式 → 回 null（這次不顯示）
+function badgesAnnualConfig() {
+  if (_bdgAnnualCfg) return Promise.resolve(_bdgAnnualCfg);
+  if (typeof annualMergeConfig !== 'function' || typeof annualComputeAll !== 'function') return Promise.resolve(null);
+  if (!_bdgAnnualLoad) {
+    _bdgAnnualLoad = db.collection('meta').doc('annualConfig').get()
+      .then(s => (_bdgAnnualCfg = annualMergeConfig(s.exists ? s.data() : null)))
+      .catch(e => { console.warn('[badges] 年度積分設定讀取失敗', e); return null; })
+      .then(cfg => { _bdgAnnualLoad = null; return cfg; });
+  }
+  return _bdgAnnualLoad;
+}
+
 // 評論數、菜單數只查到最高門檻為止（limit），超過也不會再升級；職人確認只有勾過「從業過」才查
 function _bdgLoadCounts() {
   const uid = _bdgUid, seq = ++_bdgCountsSeq, cfg = _bdgConfig;
@@ -81,17 +100,36 @@ function _bdgLoadCounts() {
   // Razuru（2026-12-02）：設定裡有這些來源才讀，沒有就一次都不多讀。連勝、遊玩讀本人的 puzzleResults 1 筆；
   // 出題數用 count 查詢（規則准出題者查自己的題目；SDK 沒有 count 就照評論的做法查到最高門檻為止）
   // 遊玩次數要扣掉作廢的題號（2026-12-04）：有「遊玩」獎章才多讀 meta/puzzleSettings 1 筆；讀不到就照算、不比對新獎章
+  // 年度積分（2026-12-06，T8）：先拿設定（badgesAnnualConfig，整個 session 讀一次）；有猜謎的年份也要上面那 2 筆
+  // （成績、題號→日期的 launchDate、作廢清單），跟獎章共用、不重複讀。尋寶打卡用 js/challenges.js 讀好的（_bdgAnnualCompute）。
+  // 設定讀不到（或快取裡的舊版 badge-core.js）＝這次沒有年度獎章：不比對新獎章
   const has = src => cfg.badges.some(b => b.source === src);
-  const voids = has('puzzle_plays')
-    ? db.collection('meta').doc('puzzleSettings').get()
-        .then(s => (s.exists ? s.data().voidNumbers : null))
-        .catch(e => { ok = false; console.warn('[badges] Razuru 設定讀取失敗', e); return null; })
-    : Promise.resolve(null);
-  const results = (has('puzzle_streak') || has('puzzle_plays'))
-    ? Promise.all([db.collection('puzzleResults').doc(uid).get(), voids])
-        .then(([s, v]) => badgePuzzleStats(s.exists ? s.data() : null, v))
-        .catch(e => { ok = false; console.warn('[badges] Razuru 成績讀取失敗', e); return badgePuzzleStats(null); })
-    : Promise.resolve(badgePuzzleStats(null));
+  const puzzle = badgesAnnualConfig().then(annual => {
+    const anHas = type => !!annual && Object.values(annual.years).some(y => y.sources.some(s => s.type === type));
+    const anPuzzle = anHas('puzzle');
+    const settings = (has('puzzle_plays') || anPuzzle)
+      ? db.collection('meta').doc('puzzleSettings').get()
+          .then(s => (s.exists ? s.data() : {}))
+          .catch(e => { ok = false; console.warn('[badges] Razuru 設定讀取失敗', e); return null; })
+      : Promise.resolve({});
+    const read = (has('puzzle_streak') || has('puzzle_plays') || anPuzzle)
+      ? Promise.all([db.collection('puzzleResults').doc(uid).get(), settings])
+          .then(([s, st]) => {
+            const doc = s.exists ? s.data() : null;
+            return { doc, st, stats: badgePuzzleStats(doc, st ? st.voidNumbers : null), ok: !!st };
+          })
+          .catch(e => { ok = false; console.warn('[badges] Razuru 成績讀取失敗', e); return { doc: null, st: null, stats: badgePuzzleStats(null), ok: false }; })
+      : Promise.resolve({ doc: null, st: {}, stats: badgePuzzleStats(null), ok: true });
+    return read.then(r => {
+      if (!annual) return { stats: r.stats, annual: null };
+      const st = r.st || {};
+      return { stats: r.stats, annual: {
+        cfg: annual, hasPuzzle: anPuzzle, hasQuest: anHas('quest'),
+        ok: !anPuzzle || r.ok,   // 有猜謎的話成績、設定都要讀到
+        puzzle: { results: (r.doc && r.doc.results) || {}, launchDate: st.launchDate || '', voidNumbers: st.voidNumbers || [] },
+      } };
+    });
+  });
   const madeQ = has('puzzle_made') ? db.collection('puzzles').where('createdBy', '==', uid).where('status', '==', 'approved') : null;
   const made = madeQ
     ? (typeof madeQ.count === 'function'
@@ -99,10 +137,12 @@ function _bdgLoadCounts() {
         : madeQ.limit(maxOf('puzzle_made')).get().then(s => s.size))
         .catch(e => { ok = false; console.warn('[badges] Razuru 出題數讀取失敗', e); return 0; })
     : Promise.resolve(0);
-  return Promise.all([countOf('reviews', maxOf('reviews')), countOf('menus', maxOf('menus')), crafts, results, made])
-    .then(([reviews, menus, cr, pr, pm]) => {
+  return Promise.all([countOf('reviews', maxOf('reviews')), countOf('menus', maxOf('menus')), crafts, puzzle, made])
+    .then(([reviews, menus, cr, pz, pm]) => {
       if (seq !== _bdgCountsSeq || uid !== _bdgUid) return;   // 換帳號、或有更新的請求
-      _bdgCounts = { reviews, menus, crafts: cr, puzzle: { maxStreak: pr.maxStreak, plays: pr.plays, made: pm }, ok };
+      if (!pz.annual) ok = false;
+      const pr = pz.stats;
+      _bdgCounts = { reviews, menus, crafts: cr, puzzle: { maxStreak: pr.maxStreak, plays: pr.plays, made: pm }, ok, annual: pz.annual };
     });
 }
 
@@ -123,6 +163,7 @@ function _bdgCompute() {
   if (loggedIn && typeof _chPendingTaskIds !== 'undefined' && _chPendingTaskIds) {
     _chPendingTaskIds.forEach(k => { pending[String(k).split('\u0000')[0]] = true; });   // key＝chKey(cid, tid)
   }
+  _bdgAnnual = _bdgAnnualCompute();
   _bdgResult = badgeCompute({
     config:     _bdgConfig,
     stamps:     loggedIn ? (stampMap || {}) : {},
@@ -134,8 +175,33 @@ function _bdgCompute() {
     menus:      _bdgCounts ? _bdgCounts.menus : 0,
     crafts:     _bdgCounts ? _bdgCounts.crafts : {},
     puzzle:     (_bdgCounts && _bdgCounts.puzzle) || {},
+    annual:     _bdgAnnual ? _bdgAnnual.badges : [],
   });
   return _bdgResult;
+}
+
+// 本人的尋寶打卡讀到了沒（js/challenges.js；快取裡的舊版 challenges.js 沒有這兩個變數＝沒讀到）
+function _bdgQuestReady() {
+  return typeof _chQuestUid !== 'undefined' && !!_bdgUid && _chQuestUid === _bdgUid
+    && typeof _chQuestCheckins !== 'undefined' && Array.isArray(_chQuestCheckins);
+}
+
+// 年度積分（2026-12-06，annual-points-system.md §四 T8）：本人每一年的積分＋年度獎章，跟後台「重算等級」同一套
+// （annualComputeAll；警示用戶整個 0 分）。全破看任務頁讀到的活動（active／ended，同後台）。
+// ready＝資料到齊：猜謎讀成功、有尋寶的話打卡也讀到了；沒到齊時面板不顯示分數、不比對新獎章（_bdgCanCompare）
+function _bdgAnnualCompute() {
+  const a = _bdgUid && _bdgCounts && _bdgCounts.annual;
+  if (!a || typeof annualComputeAll !== 'function') return null;
+  const questOk = _bdgQuestReady();
+  const chs = {};
+  ((typeof _chChallenges !== 'undefined' && _chChallenges) || []).forEach(c => { if (c && c.id) chs[c.id] = c; });
+  const out = annualComputeAll(a.cfg, {
+    warned: _bdgUserData.role === 'warned',
+    puzzle: a.puzzle,
+    quest:  { checkins: questOk ? _chQuestCheckins : [], challenges: chs },
+  }, _bdgConfig);
+  out.ready = a.ok && (!a.hasQuest || questOk);
+  return out;
 }
 
 // 任務頁每次渲染（renderChallenges）與切到任務頁時呼叫。
@@ -273,12 +339,13 @@ function _bdgEarnedList() {
 }
 
 // 資料到齊才比：設定、評論／菜單數、這個帳號的活動進度都讀成功，店家資料也載完（足跡縣市、台北踩點要查店）。
-// 少算的獎章會被記成沒拿到，之後又被當成新的跳出來
+// 年度積分也要到齊（2026-12-06：設定、猜謎、尋寶打卡）。少算的獎章會被記成沒拿到，之後又被當成新的跳出來
 function _bdgCanCompare() {
   return !!_bdgUid && !!_bdgResult && !!(_bdgCounts && _bdgCounts.ok)
     && typeof _chProgressUid !== 'undefined' && _chProgressUid === _bdgUid
     && typeof _dataLoaded !== 'undefined' && _dataLoaded
-    && canView('badges') && canUse('badges');
+    && canView('badges') && canUse('badges')
+    && !!(_bdgAnnual && _bdgAnnual.ready);
 }
 
 // 開站的第一次比對排在壽星煙火和新手導覽之後（新手導覽開著就等它關掉）
@@ -353,8 +420,9 @@ function _bdgWriteSeen(seen) {
 // 評論、菜單、Razuru 要重查；踩點已經在 stampMap 裡，直接重算
 function badgesOnAction(kind) {
   if (!_bdgUid || !canView('badges')) return;
-  // Razuru：設定裡沒有 Razuru 獎章就不重查（不然每玩完一題都多查一次評論、菜單數）
-  if (kind === 'puzzle' && _bdgConfig && !_bdgConfig.badges.some(b => String(b.source).startsWith('puzzle_'))) return;
+  // Razuru：設定裡沒有 Razuru 獎章、年度積分也沒有猜謎就不重查（不然每玩完一題都多查一次評論、菜單數）
+  if (kind === 'puzzle' && _bdgConfig && !_bdgConfig.badges.some(b => String(b.source).startsWith('puzzle_'))
+      && !(_bdgCounts && _bdgCounts.annual && _bdgCounts.annual.hasPuzzle)) return;
   badgesRefresh({ reload: kind === 'review' || kind === 'menu' || kind === 'puzzle' });
 }
 
@@ -434,6 +502,7 @@ const BDG_EARN_TEXT = {
 
 function _bdgEarnLine(b) {
   const th = b.thresholds[b.tier - 1];
+  if (b.kind === 'annual') return `${b.year} ${_bdgAnnualSrcLabel(b)}達到 ${th} 分`;   // 來源 id 是後台取的，不查上面的表
   if (b.kind === 'craft') return '經協會確認';
   if (b.kind === 'event') return b.thresholds.length > 1 ? `完成 ${th} ${b.unit}` : '活動參加獎章';
   const f = BDG_EARN_TEXT[b.source];
@@ -501,7 +570,9 @@ function _bdgTierTag(tier) {
 
 function _bdgTile(b) {
   let prog;
-  if (b.kind === 'event' && b.tier === 0) {
+  if (b.kind === 'annual' && b.year < _bdgThisYear()) {   // 那一年過完了：寫那年幾分，不寫下一級的門檻（跟詳細資訊一樣）
+    prog = `${b.tier > 0 ? _bdgTierTag(b.tier) + ' ' : ''}${b.value}${b.unit ? ' ' + b.unit : ''}`;
+  } else if (b.kind === 'event' && b.tier === 0) {
     prog = b.pending ? '<span class="bdg-pend">審核中</span>'
          : b.status === 'ended' ? '已結束'
          : b.thresholds[0] === 1 ? '參加就拿到'
@@ -616,7 +687,8 @@ function _bdgRenderPanel() {
   const missed   = ev.filter(b => b.status === 'ended' && b.tier === 0 && !b.pending);
   const actFixed = all.filter(b => b.kind === 'fixed' && b.activity);
   const passive  = all.filter(b => b.kind === 'fixed' && !b.activity && b.source !== 'craftsman');
-  const craft    = all.filter(b => b.source === 'craftsman');
+  const craft    = all.filter(b => b.kind !== 'annual' && b.source === 'craftsman');   // 年度獎章的來源 id 是後台取的，可能撞名
+  const pastAnnual = all.filter(b => b.kind === 'annual' && b.year < _bdgThisYear() && b.tier > 0);   // 今年的在最上面那塊；明年的（12 月先存）還不顯示
   const earnedN  = all.filter(b => b.tier > 0).length;
   const title = _bdgTitleOf();
   const feat = _bdgFeatured();
@@ -627,6 +699,7 @@ function _bdgRenderPanel() {
     ? feat.items.map(b => `<span class="bdg-feat-item" data-key="${escapeHtml(b.key)}">${_bdgCoin(b, 40)}</span>`).join('')
     : '<span class="bdg-feat-empty">拿到獎章後會出現在這裡</span>';
   body.innerHTML = `
+    ${_bdgAnnualHtml()}
     <div class="bdg-profile">
       <div class="bdg-profile-top">
         <img class="bdg-avatar" src="${escapeHtml(avatar)}" alt="" onerror="this.onerror=null;this.src='assets/icons/03.png'">
@@ -645,9 +718,92 @@ function _bdgRenderPanel() {
     ${sec('🏅 活動獎章', endedEv.concat(actFixed))}
     ${sec('🍜 累積獎章', passive)}
     ${sec('👨‍🍳 職人', craft)}
+    ${sec('📅 往年的年度獎章', pastAnnual)}
     ${missed.length ? `<button type="button" class="bdg-missed" data-act="missed">${_bdgMissedOpen ? _bdgIc('chevron-down', '▾') : _bdgIc('chevron-right', '▸')} 錯過的活動（${missed.length}）</button>${_bdgMissedOpen ? grid(missed) : ''}` : ''}
     <div class="bdg-foot">Lv＝所有獎章點數加總（${cfg.tiers.map(t => escapeHtml(t.name) + ' ' + t.points).join('・')}；活動獎章 ×${cfg.activityMultiplier}）<br><a href="terms.html#badge-art" target="_blank" rel="noopener" style="color:inherit">獎章圖示說明</a></div>`;
   // 「獎章圖示說明」＝使用條款 2.4（台北 101 的出處聲明；2026-11-16 加）
+}
+
+// ── 年度積分（2026-12-06，annual-points-system.md §四 T8）──────────────────────
+// 面板最上面一塊（August 定）：只顯示今年（台灣時間）；今年的設定還沒存＝還沒公布，整塊不顯示。
+// 總分＋每個來源幾分，點了看明細（共用詳細資訊的底板；GA4 annual_points_open）；下面是今年的年度獎章（點了看那枚）。
+// 警示用戶只寫「您的帳號目前受到限制」（年度積分整個不算，8b）。往年拿到的年度獎章在面板下面「往年的年度獎章」
+const BDG_ANNUAL_SHEET = '@annual:';   // 詳細資訊在看年度積分明細時的 _bdgSheetKey（獎章 key 不會用 @ 開頭）
+
+function _bdgThisYear() {
+  return typeof annualYearOfMs === 'function' ? annualYearOfMs(Date.now()) : 0;
+}
+
+// 年度獎章看的分數叫什麼：「年度總積分」或來源名稱＋「積分」（例：猜謎積分）
+function _bdgAnnualSrcLabel(b) {
+  if (b.source === 'total') return '年度總積分';
+  const r = _bdgAnnual && _bdgAnnual.results[b.year];
+  const s = r && r.sources.find(x => x.id === b.source);
+  const name = s ? s.name : String(b.source);
+  return name.endsWith('積分') ? name : name + '積分';
+}
+
+function _bdgAnnualHtml() {
+  const year = _bdgThisYear();
+  const r = _bdgAnnual && _bdgAnnual.results[year];
+  if (!r) return '';
+  const title = `<span class="bdg-annual-title">📅 ${year} 年度積分</span>`;
+  if (r.warned || !_bdgAnnual.ready) {
+    return `<div class="bdg-annual"><div class="bdg-annual-head">${title}</div>` +
+      `<div class="bdg-annual-msg">${r.warned ? '您的帳號目前受到限制' : '年度積分還沒讀到，請稍後再打開'}</div></div>`;
+  }
+  const srcs = r.sources.map(s => `${escapeHtml(s.name)} ${s.score} 分` + (s.inTotal ? '' : '（不算進總分）')).join('・');
+  const tiles = _bdgResult.list.filter(b => b.kind === 'annual' && b.year === year && !b.hidden);
+  return `<div class="bdg-annual">` +
+    `<button type="button" class="bdg-annual-main" data-act="annual" data-year="${year}">` +
+      `<span class="bdg-annual-head">${title}<span class="bdg-annual-more">明細${_bdgIc('chevron-right', '›')}</span></span>` +
+      `<span class="bdg-annual-total"><b>${r.total}</b> 分</span>` +
+      (srcs ? `<span class="bdg-annual-srcs">${srcs}</span>` : '') +
+    `</button>` +
+    (tiles.length ? `<div class="bdg-grid">${tiles.map(_bdgTile).join('')}</div>` : '') +
+  `</div>`;
+}
+
+// 明細：每個來源怎麼算出來的（猜謎幾題、尋寶每檔幾站）＋這一年的算法
+function _bdgAnnualDetailHtml(year) {
+  const r = _bdgAnnual && _bdgAnnual.results[year];
+  const yc = _bdgCounts && _bdgCounts.annual && _bdgCounts.annual.cfg.years[year];
+  if (!r || !yc || r.warned || !_bdgAnnual.ready) return '';
+  const chs = (typeof _chChallenges !== 'undefined' && _chChallenges) || [];
+  const chName = id => { const c = chs.find(x => x && x.id === id); return (c && c.title) || id; };
+  const srcs = r.sources.map(s => {
+    const def = yc.sources.find(x => x.id === s.id);
+    const d = s.detail, lines = [];
+    if (s.type === 'puzzle') {
+      const solved = d.items.filter(i => i.solved);
+      const shop = solved.filter(i => i.shop).length;
+      lines.push(`算分的題目 ${d.items.length} 題，猜中 ${solved.length} 題` + (shop ? `（剛好猜中照片那家 ${shop} 題）` : ''));
+      if (d.repeats) lines.push(`今年重出的題目 ${d.repeats} 題：同一題一年只算第一次`);
+      if (d.voids) lines.push(`作廢 ${d.voids} 題：那天大家都不算`);
+      if (def) {
+        lines.push(`第 1～${def.base.length} 次猜中：${def.base.join('／')} 分`);
+        if (def.shopBonus.some(n => n > 0)) lines.push(`剛好猜中照片那家另加：${def.shopBonus.join('／')} 分`);
+      }
+    } else {
+      const ids = Object.keys(d.perChallenge);
+      ids.forEach(cid => { const p = d.perChallenge[cid]; lines.push(`${chName(cid)}：${p.stations} 站` + (p.clear ? '，全破' : '')); });
+      if (!ids.length) lines.push('今年還沒有打卡紀錄');
+      if (def) lines.push(`每站 ${def.perStation} 分` + (def.fullClear ? `，全破另加 ${def.fullClear} 分` : ''));
+    }
+    return `<div class="bdg-an-src"><div class="bdg-an-src-head"><span>${escapeHtml(s.name)}${s.inTotal ? '' : '（不算進總分）'}</span><b>${s.score} 分</b></div>` +
+      lines.map(t => `<div class="bdg-sheet-note">${escapeHtml(t)}</div>`).join('') + `</div>`;
+  }).join('');
+  return `<button type="button" class="bdg-sheet-close" data-act="sheet-close" aria-label="關閉">${_bdgIc('x', '✕')}</button>` +
+    `<div class="bdg-sheet-name">📅 ${year} 年度積分</div>` +
+    `<div class="bdg-an-total"><b>${r.total}</b> 分</div>` + srcs +
+    `<div class="bdg-sheet-note bdg-an-foot">年份照台灣時間：猜謎看題目日期，尋寶看每站打卡時間</div>`;
+}
+
+// 點年度積分那塊：打開明細＋GA4（打開年度積分的人數，給 annual-points-system.md §六 停損參考）
+function _bdgOpenAnnual(year) {
+  const key = BDG_ANNUAL_SHEET + year;
+  _bdgOpenDetail(key);
+  if (_bdgSheetKey === key && typeof gtag !== 'undefined') gtag('event', 'annual_points_open', { year: String(year) });
 }
 
 // ── 詳細資訊（點獎章）────────────────────────────────────────────────────────
@@ -669,7 +825,9 @@ function _bdgDetailHtml(b) {
   const nextName = badgeTierName(cfg, b.tier + 1);
 
   let prog = '';
-  if (b.kind === 'event' && b.tier === 0) {
+  if (b.kind === 'annual' && b.year < _bdgThisYear()) {   // 那一年過完了：不再寫「再 N 分升級」
+    prog = `${b.year} 年共 ${b.value}${u}`;
+  } else if (b.kind === 'event' && b.tier === 0) {
     prog = b.pending ? '有投稿在審核中，通過後就會拿到'
          : b.status === 'ended' ? '活動已結束'
          : b.thresholds[0] === 1 ? (b.countBy === 'shop' ? '完成任一間店就拿到' : '完成任一項任務就拿到')
@@ -693,6 +851,7 @@ function _bdgDetailHtml(b) {
   }
   if (b.kind === 'craft') notes.push('經協會確認');
   if (b.kind === 'fixed' && BDG_PUZZLE_NOTE[b.source]) notes.push(BDG_PUZZLE_NOTE[b.source]);
+  if (b.kind === 'annual') notes.push(`年度獎章：看 ${b.year} 年（台灣時間）的${escapeHtml(_bdgAnnualSrcLabel(b))}，每年重新算`);
   if (b.tier > 0) notes.push(`點數 +${b.points}` + (b.activity ? `（活動獎章 ×${cfg.activityMultiplier}）` : ''));
 
   // 級別表：已拿到的級是按鈕，點了改掛那一級的稱號（_bdgSetTitleTier）；正在用的那一級標「使用中」
@@ -726,11 +885,18 @@ function _bdgDetailHtml(b) {
     ladder + actions;
 }
 
+// key：獎章 key，或年度積分明細（BDG_ANNUAL_SHEET＋年份）。重算後也照這個 key 重畫；沒得看了就關掉
 function _bdgOpenDetail(key) {
-  const b = _bdgResult && _bdgResult.list.find(x => x.key === key && !x.hidden);
-  if (!b) { _bdgCloseDetail(); return; }
+  let html = '';
+  if (String(key).startsWith(BDG_ANNUAL_SHEET)) {
+    html = _bdgAnnualDetailHtml(Number(String(key).slice(BDG_ANNUAL_SHEET.length)));
+  } else {
+    const b = _bdgResult && _bdgResult.list.find(x => x.key === key && !x.hidden);
+    if (b) html = _bdgDetailHtml(b);
+  }
+  if (!html) { _bdgCloseDetail(); return; }
   _bdgSheetKey = key;
-  document.getElementById('badgeSheetBody').innerHTML = _bdgDetailHtml(b);
+  document.getElementById('badgeSheetBody').innerHTML = html;
   document.getElementById('badgeSheet').classList.add('open');
 }
 
@@ -755,6 +921,7 @@ function _bdgOnPanelClick(e) {
       case 'title-tier':  _bdgSetTitleTier(parseInt(act.dataset.tier, 10)); break;
       case 'feat':        _bdgToggleFeatured(); break;
       case 'share':       _bdgOpenShare('panel'); break;
+      case 'annual':      _bdgOpenAnnual(parseInt(act.dataset.year, 10)); break;
     }
     return;
   }

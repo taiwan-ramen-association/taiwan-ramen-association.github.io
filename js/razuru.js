@@ -72,6 +72,7 @@
         <div class="pz-grid" id="pzRvGrid"></div>
         <button type="button" class="pz-cta" id="pzRvShare">分享成績</button>
         <div id="pzRvStats"></div>
+        <div class="pz-stats-note" id="pzRvAnnual" hidden></div>
         <div class="pz-save" id="pzRvSave" hidden></div>
         <div class="pz-next" id="pzRvNext"></div>
       </section>
@@ -1258,6 +1259,7 @@
     $('pzRvLinks').innerHTML = links.join('');
     $('pzRvGrid').textContent = marks.map(k => RZ_CLUES[k].emoji).join('');
     renderStats();
+    renderAnnual();
     renderSave();
     if (S.practice) {   // 練習：沒有倒數，換成「下一題」
       clearInterval(tick);
@@ -1279,6 +1281,42 @@
     const cell = (v, label) => `<div class="pz-stat"><b>${v}</b><span>${label}</span></div>`;
     box.innerHTML = '<div class="pz-stats">' + cell(s.streak, '連勝') + cell(s.maxStreak, '最高連勝')
       + cell(s.playStreak, '連續遊玩') + cell(s.maxPlayStreak, '最高紀錄') + '</div>';
+  }
+
+  // 年度積分（2026-12-06，annual-points-system.md 3c、T8）：同一題今年已經算過分（重出），成績下方寫「這題今年算過了」。
+  // 只給一般會員看：訪客、警示用戶本來就不算分。身分看 readRole()：finder 讀好了就直接用；還沒讀好（重新整理、一打開就是結束畫面）
+  // 就自己讀一次 users（同一個帳號只讀一次；確定要寫才讀），讀不到先不寫。那一年的年度設定有猜謎才寫（還沒公布＝不算分）。
+  // 設定跟「我的獎章」共用（js/badges.js badgesAnnualConfig，整個 session 讀一次）；判斷用 js/badge-core.js annualPuzzleScore
+  // （同一套：照題號順序、作廢的跳過、同一題一年只算第一次）。快取裡的舊版沒有這些函式＝不寫
+  let annualSeq = 0;
+  async function renderAnnual() {
+    const box = $('pzRvAnnual');
+    const my = ++annualSeq;
+    box.hidden = true;
+    const num = S.number, stats = S.stats, user = S.user;
+    if (S.practice || !num || !stats || !user) return;
+    if (typeof badgesAnnualConfig !== 'function' || typeof annualPuzzleScore !== 'function' || typeof annualPuzzleYear !== 'function') return;
+    const year = annualPuzzleYear(S.settings.launchDate, num);
+    if (!year) return;
+    let cfg = null;
+    try { cfg = await badgesAnnualConfig(); } catch (e) { cfg = null; }
+    const stale = () => my !== annualSeq || S.number !== num || S.stats !== stats || S.user !== user;   // 等的時候畫面換了、換了帳號
+    if (stale()) return;
+    const yc = cfg && cfg.years && cfg.years[year];
+    if (!yc || !yc.sources.some(s => s.type === 'puzzle')) return;
+    const results = (stats.results && typeof stats.results === 'object') ? stats.results : {};
+    const voids = Array.isArray(S.settings.voidNumbers) ? S.settings.voidNumbers : [];
+    if (!results[num] || voids.includes(num)) return;   // 作廢的題目大家都不算，不用講
+    const r = annualPuzzleScore({ base: [], shopBonus: [] }, year, { results, launchDate: S.settings.launchDate, voidNumbers: voids });
+    if (r.items.some(i => i.num === num)) return;   // 今年第一次：有算分
+    if (!(await member(user)) || stale()) return;
+    box.textContent = '這題今年算過了：年度積分只算第一次，連勝、遊玩照算';
+    box.hidden = false;
+  }
+  // 一般會員：auth 是同一個帳號、身分不是警示用戶（readRole：finder 讀好了就用，不然自己讀）；讀不到當不是
+  async function member(user) {
+    if (!auth.currentUser || auth.currentUser.uid !== user.uid || S.user !== user) return false;
+    try { return (await readRole()) !== 'warned'; } catch (e) { return false; }
   }
 
   // 沒登入：成績下方灰色小字＋「登入即可保存」按鈕（規格 §三「登入與成績」）

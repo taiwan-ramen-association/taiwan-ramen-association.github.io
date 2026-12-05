@@ -24,6 +24,8 @@ var _chChallenges       = [];     // 進行中的挑戰列表
 var _chUserProgress     = {};     // {challengeId: {completedTaskIds: [...]}}
 var _chPageLoaded       = false;  // 頁面是否已載入
 var _chProgressUid      = null;   // _chUserProgress 屬於哪個帳號（每一份進度都讀成功才填；未登入／有讀取失敗＝null）。獎章比對新獎章用（js/badges.js）
+var _chQuestCheckins    = null;   // 本人的尋寶打卡 [{ challengeId, taskId, ms }]（ms＝createdAt 毫秒）：年度積分用（js/badges.js，2026-12-06）
+var _chQuestUid         = null;   // _chQuestCheckins 屬於哪個帳號（讀成功才填；未登入／讀取失敗＝null）
 let _chCurrentChallenge = null;
 let _chCurrentFile      = null;
 let _chCurrentShop      = null;
@@ -109,6 +111,7 @@ async function loadChallengesPage(opts) {
   const pending  = new Set();
   const rejected = new Set();
   let complete = true;   // 進度（含掃描、尋寶聯集）每一份都讀成功
+  let quests = null;     // 本人的尋寶打卡（年度積分用）；沒登入、讀取失敗＝null
 
   try {
     // 載入 active + ended（結束的活動不消失，靠排序沉到最下面）；draft 仍不對前台顯示
@@ -147,16 +150,21 @@ async function loadChallengesPage(opts) {
       } catch (e) { complete = false; console.warn('[challenges] checkins 聯集失敗（不影響審查進度）', e); }
 
       // 附加：客人自助尋寶（questCheckins）union 進 completedTaskIds（情境2）
+      // 順便留下每站的打卡時間給年度積分（js/badges.js；2026-12-06 T8，不多讀）：活動不在列表上的也留，算不算由年度設定決定
       try {
         const qSnap = await db.collection('questCheckins').where('uid', '==', uid).get();
+        const qs = [];
         qSnap.docs.forEach(d => {
           const q = d.data();
           if (!q.challengeId || !q.taskId) return;
+          const at = q.createdAt;
+          qs.push({ challengeId: q.challengeId, taskId: q.taskId, ms: at && typeof at.toMillis === 'function' ? at.toMillis() : NaN });   // 沒有時間的年度積分會跳過
           const prog = progress[q.challengeId];
           if (!prog) return;
           if (!prog.completedTaskIds) prog.completedTaskIds = [];
           if (!prog.completedTaskIds.includes(q.taskId)) prog.completedTaskIds.push(q.taskId);
         });
+        quests = qs;
       } catch (e) { complete = false; console.warn('[challenges] questCheckins 聯集失敗', e); }
 
       // 附加：載入本人 submission → 標記「審查中」(pending) / 「已駁回」(rejected) 的 task
@@ -181,6 +189,8 @@ async function loadChallengesPage(opts) {
     _chChallenges      = challenges;
     _chUserProgress    = progress;
     _chProgressUid     = (user && complete) ? user.uid : null;
+    _chQuestCheckins   = quests;
+    _chQuestUid        = (user && quests) ? user.uid : null;
     _chPendingTaskIds  = pending;
     _chRejectedTaskIds = rejected;
     if (!keepView) _chVisibleCount = CH_PAGE_INIT; // 每次進頁重置分頁；背景重抓則維持使用者已展開的則數
