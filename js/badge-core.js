@@ -6,7 +6,9 @@
 //   BADGE_DEFAULT_CONFIG
 // 提供全域函式：
 //   badgeMergeConfig, badgeChallengeConfig, badgeCompute, badgePuzzleStats,
-//   badgeTierName, badgeTitleText, badgeAutoFeatured, badgeNewSince, badgePointsAt
+//   badgeTierName, badgeTitleText, badgeAutoFeatured, badgeNewSince, badgePointsAt,
+//   annualMergeConfig, annualYearOfMs, annualPuzzleYear, annualPuzzleScore, annualQuestRing, annualQuestScore,
+//   annualCompute, annualBadgesOf, annualComputeAll（年度積分，2026-12-05；annual-points-system.md §四 T6、T7）
 
 // 預設設定：Firestore meta/achievementConfig 不存在、或缺某個欄位時用這份
 var BADGE_DEFAULT_CONFIG = {
@@ -138,6 +140,7 @@ function _badgePoints(tier, cfg, activity) {
 //   reviews, menus  評論篇數、菜單張數
 //   crafts     ｛shopId: 'confirmed'|'rejected'｝職人確認結果
 //   puzzle     { maxStreak, plays, made }：Razuru 最長連勝、玩過的題數（badgePuzzleStats）、出題通過的題數（選填，2026-12-02）
+//   annual     年度獎章（選填，2026-12-05）：annualBadgesOf(annualCompute(…)) 的結果，原樣放進清單（×1、不是活動類）
 // 回傳 { list, points, level, stats }；list 每一筆是一枚獎章（含還沒拿到的，tier 0）
 function badgeCompute(input) {
   const cfg      = input.config || badgeMergeConfig(null);
@@ -147,6 +150,7 @@ function badgeCompute(input) {
   const pending  = input.pending || {};
   const crafts   = input.crafts || {};
   const puzzle   = input.puzzle || {};
+  const annual   = (Array.isArray(input.annual) ? input.annual : []).filter(b => b && b.kind === 'annual' && b.key);
 
   // 踩點：值 ≥1 才算（1＝吃過、2–10＝吃過 N 次、20＝從業過；0／0.2 是舊資料＝沒踩點），同 conqueredCount
   const stampIds = Object.keys(stamps).filter(id => Number(stamps[id]) >= 1);
@@ -224,7 +228,7 @@ function badgeCompute(input) {
     }
   });
 
-  const list = events.concat(fixed);
+  const list = events.concat(fixed, annual);
   const points = list.reduce((sum, b) => sum + b.points, 0);
   return {
     list,
@@ -276,4 +280,189 @@ function badgeNewSince(list, seen) {
 // 某枚獎章在指定級數時的點數（慶祝視窗算 Lv 從多少升上來）
 function badgePointsAt(b, tier, cfg) {
   return _badgePoints(Math.max(0, tier | 0), cfg, !!(b && b.activity));
+}
+
+// ── 年度積分（2026-12-05；annual-points-system.md §三 2～8、§四 T6、T7）──────────────
+// 設定在 meta/annualConfig：{ years: { '2027': { sources: [...], badges: [...] } } }，每年一份；存了＝公布。
+//   sources：每列一種算法。type 'puzzle'＝Razuru（base／shopBonus：第 1～N 次猜中的分數、剛好猜中照片那家另加）；
+//            type 'quest'＝尋寶（challengeIds：算哪些活動；perStation 每站；fullClear 全破加分）。inTotal:false＝不算進總積分
+//   badges： 每枚年度獎章看一個來源（source＝來源 id）或總積分（'total'），5 級門檻、每級名稱；名稱程式自動加年份
+// 年份一律台灣時間：猜謎看題目日期（題號→日期），尋寶看每站打卡時間（補登＝補登那天）。
+var ANNUAL_TW_OFFSET_MS = 8 * 3600 * 1000;
+var ANNUAL_SOURCE_TYPES = ['puzzle', 'quest'];
+var ANNUAL_MAX_TIERS = 5;
+
+function _annualNums(arr) {
+  return (Array.isArray(arr) ? arr : []).map(Number).map(n => (Number.isFinite(n) && n > 0 ? n : 0));
+}
+function _annualNum(v) { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; }
+
+// meta/annualConfig 整份 → { years: { '2027': { sources, badges } } }；格式不對的列直接略過（後台存檔前會先擋）
+function annualMergeConfig(remote) {
+  const r = (remote && typeof remote === 'object') ? remote : {};
+  const ys = (r.years && typeof r.years === 'object') ? r.years : {};
+  const years = {};
+  Object.keys(ys).filter(y => /^\d{4}$/.test(y)).forEach(y => {
+    const c = (ys[y] && typeof ys[y] === 'object') ? ys[y] : {};
+    const seen = new Set();
+    const sources = (Array.isArray(c.sources) ? c.sources : [])
+      .filter(s => s && /^[a-z0-9_]+$/.test(String(s.id || '')) && s.id !== 'total' && ANNUAL_SOURCE_TYPES.includes(s.type))
+      .filter(s => !seen.has(s.id) && seen.add(s.id))
+      .map(s => {
+        const o = { id: String(s.id), name: String(s.name || s.id), type: s.type, inTotal: s.inTotal !== false };
+        if (s.type === 'puzzle') { o.base = _annualNums(s.base); o.shopBonus = _annualNums(s.shopBonus); }
+        else {
+          o.challengeIds = (Array.isArray(s.challengeIds) ? s.challengeIds : []).map(String).filter(Boolean);
+          o.perStation = _annualNum(s.perStation); o.fullClear = _annualNum(s.fullClear);
+        }
+        return o;
+      });
+    const ids = new Set(sources.map(s => s.id).concat('total'));
+    const bseen = new Set();
+    const badges = (Array.isArray(c.badges) ? c.badges : [])
+      .filter(b => b && /^[a-z0-9_]+$/.test(String(b.id || '')) && ids.has(String(b.source)))
+      .filter(b => !bseen.has(b.id) && bseen.add(b.id))
+      .map(b => ({ id: String(b.id), name: String(b.name || b.id), icon: String(b.icon || '🏅'), image: String(b.image || ''),
+                   source: String(b.source), thresholds: _badgeThresholds(b.thresholds, ANNUAL_MAX_TIERS),
+                   tierNames: _badgeNames(b.tierNames) }))
+      .filter(b => b.thresholds.length);
+    years[y] = { sources, badges };
+  });
+  return { years };
+}
+
+// 毫秒 → 台灣時間的年份（不是數字＝null；null、'' 不當成 1970）
+function annualYearOfMs(ms) {
+  return (typeof ms === 'number' && Number.isFinite(ms)) ? new Date(ms + ANNUAL_TW_OFFSET_MS).getUTCFullYear() : null;
+}
+
+// Razuru 題號 → 題目日期的年份（題號 1＝launchDate，同 puzzle-core.js rzDayOfNumber）；上線日沒設或格式不對回 null
+function annualPuzzleYear(launchDate, n) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(launchDate || ''));
+  if (!m || !Number.isInteger(n) || n < 1) return null;
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]) + (n - 1) * 86400000).getUTCFullYear();
+}
+
+// 猜謎一年的分數。results＝puzzleResults/{uid}.results｛題號: {n, solved, m, p}｝。
+// 照題號順序：作廢的日子（voidNumbers，下架的也在裡面）當作沒出過；同一題（p）一年只算第一次，第一次沒猜中也算玩過；
+// 沒有 p 的舊成績當成各自不同的題。猜中：base[n-1]，m==='shop'（剛好猜中照片那家、有其他營業中的同品牌分店）另加 shopBonus[n-1]
+// 回傳 { score, items: [{ num, p, n, solved, shop, score }]（算分的每一題）, repeats（今年重出、不算分的題數）, voids }
+function annualPuzzleScore(src, year, data) {
+  const d = data || {};
+  const r = (d.results && typeof d.results === 'object') ? d.results : {};
+  const skip = new Set((Array.isArray(d.voidNumbers) ? d.voidNumbers : []).filter(n => Number.isInteger(n) && n > 0));
+  const nums = Object.keys(r).filter(k => /^[1-9]\d*$/.test(k) && r[k] && typeof r[k] === 'object').map(Number).sort((a, b) => a - b);
+  const seenP = new Set();
+  const items = [];
+  let repeats = 0, voids = 0;
+  nums.forEach(num => {
+    if (annualPuzzleYear(d.launchDate, num) !== Number(year)) return;
+    if (skip.has(num)) { voids++; return; }
+    const x = r[num];
+    const pid = x.p ? 'p:' + x.p : '#' + num;
+    if (seenP.has(pid)) { repeats++; return; }
+    seenP.add(pid);
+    const n = Number(x.n);
+    let score = 0;
+    const shop = x.m === 'shop';
+    if (x.solved === true && Number.isInteger(n) && n >= 1) {
+      score = (src.base[n - 1] || 0) + (shop ? (src.shopBonus[n - 1] || 0) : 0);
+    }
+    items.push({ num, p: x.p || null, n: Number.isInteger(n) ? n : null, solved: x.solved === true, shop, score });
+  });
+  return { score: items.reduce((s, i) => s + i.score, 0), items, repeats, voids };
+}
+
+// 尋寶活動現在的站（taskId），照 order 排（同 functions/quest-core.js ringOf）
+function annualQuestRing(ch) {
+  const out = [];
+  ((ch && ch.groups) || []).forEach(g => ((g && g.tasks) || []).forEach(t => {
+    if (t && t.id && t.condition && t.condition.field === 'quest') out.push(t);
+  }));
+  return out.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)).map(t => t.id);
+}
+
+// 尋寶一年的分數。checkins＝本人的 questCheckins [{ challengeId, taskId, ms }]（ms＝createdAt 毫秒；補登也照算）；
+// challenges＝｛cid: 活動文件｝。照打卡紀錄算、不照活動現在剩幾站（拿掉的站，掃過的照算）；
+// 全破＝掃齊「活動現在所有的站」，加分算在完成最後一站那年（各站時間取最早那筆）
+// 回傳 { score, stations, clears: [cid], perChallenge: { cid: { stations, clear } } }
+function annualQuestScore(src, year, data) {
+  const d = data || {};
+  const chs = (d.challenges && typeof d.challenges === 'object') ? d.challenges : {};
+  const want = new Set(src.challengeIds);
+  const first = Object.create(null);   // cid → { taskId: 最早的 ms }（沒有原型：ID 撞到 constructor 之類也不會誤判）
+  (Array.isArray(d.checkins) ? d.checkins : []).forEach(c => {
+    if (!c || !want.has(String(c.challengeId)) || !c.taskId) return;
+    const ms = c.ms;
+    if (typeof ms !== 'number' || !Number.isFinite(ms)) return;   // 還沒有伺服器時間的跳過
+    const m = first[c.challengeId] = first[c.challengeId] || Object.create(null);
+    if (!(c.taskId in m) || ms < m[c.taskId]) m[c.taskId] = ms;
+  });
+  const Y = Number(year);
+  const perChallenge = {};
+  let stations = 0;
+  const clears = [];
+  src.challengeIds.forEach(cid => {
+    const m = first[cid] || Object.create(null);
+    const n = Object.keys(m).filter(t => annualYearOfMs(m[t]) === Y).length;
+    const ring = annualQuestRing(chs[cid]);
+    const clear = ring.length > 0 && ring.every(t => t in m) && annualYearOfMs(Math.max(...ring.map(t => m[t]))) === Y;
+    stations += n;
+    if (clear) clears.push(cid);
+    if (n || clear) perChallenge[cid] = { stations: n, clear };
+  });
+  return { score: stations * src.perStation + clears.length * src.fullClear, stations, clears, perChallenge };
+}
+
+// 一個人一年的年度積分。input：
+//   config   annualMergeConfig(…).years[year]
+//   warned   警示用戶（role＝warned）→ 整個 0 分（8b）
+//   puzzle   { results, launchDate, voidNumbers }
+//   quest    { checkins, challenges }
+// 回傳 { year, warned, sources: [{ id, name, type, inTotal, score, detail }], total }
+function annualCompute(input) {
+  const inp = input || {};
+  const cfg = inp.config || { sources: [], badges: [] };
+  const year = Number(inp.year);
+  const warned = !!inp.warned;
+  const sources = cfg.sources.map(s => {
+    const detail = s.type === 'puzzle' ? annualPuzzleScore(s, year, inp.puzzle) : annualQuestScore(s, year, inp.quest);
+    return { id: s.id, name: s.name, type: s.type, inTotal: s.inTotal, score: warned ? 0 : detail.score, detail };
+  });
+  const total = sources.filter(s => s.inTotal).reduce((sum, s) => sum + s.score, 0);
+  return { year, warned, sources, total };
+}
+
+// 年度獎章：annualCompute 的結果 → badgeCompute 的 input.annual。點數 ×1、不標活動類（6a）；
+// key＝annual:年:id（每年各自一枚，稱號、精選、已看過的紀錄分開）；名稱和級名前面自動加年份（6c）
+function annualBadgesOf(result, yearCfg, badgeCfg) {
+  const bc = badgeCfg || badgeMergeConfig(null);
+  const res = result || { year: 0, sources: [], total: 0 };
+  const y = String(res.year);
+  const scoreOf = id => id === 'total' ? res.total : ((res.sources.find(s => s.id === id) || {}).score || 0);
+  return ((yearCfg && yearCfg.badges) || []).map(def => {
+    const value = scoreOf(def.source);
+    const tier = _badgeTier(value, def.thresholds);
+    return {
+      key: 'annual:' + y + ':' + def.id, kind: 'annual', year: Number(y), source: def.source,
+      name: y + ' ' + def.name, icon: def.icon, image: def.image, text: '',
+      unit: '分', value, thresholds: def.thresholds,
+      tierNames: def.tierNames.map(s => (s ? y + ' ' + s : '')), tier,
+      activity: false, points: _badgePoints(tier, bc, false),
+    };
+  });
+}
+
+// 設定裡每一年都算（前台、後台「重算等級」用）：data＝{ warned, puzzle, quest }（同 annualCompute）
+// 回傳 { results: { '2027': annualCompute 結果 }, badges: [所有年份的年度獎章] }
+function annualComputeAll(annualCfg, data, badgeCfg) {
+  const ys = (annualCfg && annualCfg.years) || {};
+  const d = data || {};
+  const results = {};
+  let badges = [];
+  Object.keys(ys).sort().forEach(y => {
+    results[y] = annualCompute({ config: ys[y], year: y, warned: d.warned, puzzle: d.puzzle, quest: d.quest });
+    badges = badges.concat(annualBadgesOf(results[y], ys[y], badgeCfg));
+  });
+  return { results, badges };
 }
