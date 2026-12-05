@@ -2011,6 +2011,16 @@
   .bdg-strip-title { display: block; font-size: 14px; font-weight: 700; color: #3a2a20; }
   .bdg-strip-sub { display: block; font-size: 12px; color: #8a7a70; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bdg-strip-arrow { font-size: 20px; color: #b03a2e; flex-shrink: 0; }
+  /* Razuru 任務頁橫條（2026-12-06，本檔「Razuru」段 _rzStripRender）：形狀比照上面的 #badgeStrip（字沿用 .bdg-strip-*），顏色比照首頁卡片 .hf-rz */
+  #rzStrip {
+    margin: 10px 0 12px; padding: 10px 14px; border-radius: 14px;
+    background: var(--pause-bg); border: 1px solid #f0c47a;
+    display: flex; align-items: center; gap: 12px; cursor: pointer;
+  }
+  #rzStrip.ff-locked { opacity: 0.5; cursor: not-allowed; }
+  .rz-strip-icon { flex-shrink: 0; font-size: 26px; line-height: 1; padding-left: 2px; }
+  #rzStrip .bdg-strip-arrow { color: var(--pause-txt); }
+  body.dark #rzStrip { border-color: #4a3a12; }
   .bdg-lv { display: inline-block; font-size: 11px; font-weight: 800; color: #fff; background: linear-gradient(135deg, #d4a017, #b8860b); border-radius: 6px; padding: 1px 6px; margin-left: 6px; vertical-align: 1px; }
   /* 圓章：外框依稀有度（t0 未取得＝灰階無框、t1 銅、t2 銀、t3 金、t4 白金＝多一圈細框、t5 鑽石＝再加皇冠） */
   .bdg-coin { position: relative; display: inline-flex; flex-shrink: 0; border-radius: 50%; padding: 4px; box-sizing: border-box; }
@@ -2720,6 +2730,7 @@ function icToast(el, msg) {
   <div class="rf-page-card">
     <div class="rf-feed-title"><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg> 挑戰任務</div>
     <div id="badgeStrip" style="display:none"></div>
+    <div id="rzStrip" style="display:none"></div>
     <div class="rf-list-inner" id="challengesList">
       <p class="ch-empty">載入中…</p>
     </div>
@@ -4557,6 +4568,7 @@ function switchPage(page) {
     if (typeof loadChallengesPage === 'function' && !_chPageLoaded) loadChallengesPage();
     // 獎章橫幅：在別頁踩點後切回來，數字要跟著更新（已載入過的任務頁不會再 renderChallenges）
     if (typeof badgesRefresh === 'function') badgesRefresh();
+    _rzStripRender();   // Razuru 橫條：直接開任務頁、過了午夜，切過來都畫一次（本檔「Razuru」段）
   }
   // 跨清單的愛心狀態同步（收藏頁取消收藏後，搜尋頁那張卡要跟著變空心）
   if (typeof syncFavHearts === 'function') syncFavHearts();
@@ -4600,13 +4612,14 @@ document.getElementById('bnavChallenges').addEventListener('click', async () => 
 
 // ── Razuru 每日猜謎（2026-12-01 第三段：從 puzzle.html 搬進 finder）────────────────────────────
 // 入口：首頁「今日精選」的卡片（renderHomeFeature；功能權限 dailyPuzzle：vis 管看不看得到、perm 管能不能玩，同制霸地圖）、
+//   任務頁標題下的橫條（_rzStripRender，2026-12-06；在獎章橫幅下面，權限、小字跟首頁卡片一樣）、
 //   深連結 ?page=razuru（練習模式加 &practice，幹部以上；puzzle.html 轉址過來也是這個；見下面「深連結」段 _dlStart）。
 // 點了才載：assets/css/razuru.css、js/puzzle-core.js、js/razuru.js，只載一次（第二次打開直接顯示；失敗的可以重試）。
 //   finder 打開時一個都不載。遊戲畫在面板裡的 #pzRoot（js/razuru.js），這裡只有面板外殼：頁首（‹、標題、玩法）、載入畫面。
 // 面板比照「我的獎章」（.bdg-panel）；載入畫面比照制霸地圖：程式 30% → 題目 70% → 照片 100%，後兩段由 js/razuru.js
 //   透過 window.RazuruHooks 回報；超過 15 秒先收起（遊戲自己有讀取中、錯誤訊息）。
 // 返回鍵：打開時 pushState 一筆（網址不改，跟深連結一樣），按返回（popstate）就關面板；頁首的「‹」、Escape 也是返回。
-// GA4：razuru_open（source＝home_card／link）；puzzle_view 等遊戲裡的事件由 js/razuru.js 送。練習模式都不送。
+// GA4：razuru_open（source＝home_card／strip（任務頁橫條）／link）；puzzle_view 等遊戲裡的事件由 js/razuru.js 送。練習模式都不送。
 // 狀態用 var：深連結（下一段 _dlStart）在這段之後、同一支 script 裡就會呼叫 openRazuru
 var _rzFiles = {};          // 檔案 → 載入的 Promise（失敗的刪掉，重試時再載）
 var _rzLoadP = null;        // 第一次打開時載入中的 Promise（失敗清掉）
@@ -4620,28 +4633,51 @@ function _rzIsOpen() {
   return !!(p && p.classList.contains('open'));
 }
 
-// 首頁卡片：vis 不夠不顯示；perm 不夠變淡（點了跳提示）。「今天玩過沒」只看這台裝置的進度（js/razuru.js 存的
-// localStorage razuru_play_v1：{ day, number, tries, done }），不讀 Firestore
+// 首頁卡片、任務頁橫條的小字：「今天玩過沒」只看這台裝置的進度（js/razuru.js 存的
+// localStorage razuru_play_v1：{ day, number, tries, done }），不讀 Firestore。不能玩（perm 不夠）的固定寫「每天一題」
+function _rzPlayText(locked) {
+  const MAX = 6;   // 同 js/puzzle-core.js RZ_MAX_TRIES（那支 finder 打開時不載）
+  if (locked) return '每天一題，猜猜是哪家店';
+  let play = null;
+  try { play = JSON.parse(localStorage.getItem('razuru_play_v1') || 'null'); } catch (e) { play = null; }
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);   // 台灣日期（同 puzzle-core.js rzTwDay）
+  const n = play && play.day === today && Array.isArray(play.tries) ? play.tries.length : 0;
+  if (n && play.done) return '今天玩過了，明天見';
+  if (n) return `進行中・已用 ${Math.min(n, MAX)}／${MAX} 次`;
+  return '每天一題，猜猜是哪家店';
+}
+
+// 首頁卡片：vis 不夠不顯示；perm 不夠變淡（點了跳提示）
 function _rzCardHtml() {
   if (typeof canView !== 'function' || !canView('dailyPuzzle')) return '';
   const locked = !canUse('dailyPuzzle');
-  const MAX = 6;   // 同 js/puzzle-core.js RZ_MAX_TRIES（那支 finder 打開時不載）
-  let main = '每天一題，猜猜是哪家店';
-  if (!locked) {
-    let play = null;
-    try { play = JSON.parse(localStorage.getItem('razuru_play_v1') || 'null'); } catch (e) { play = null; }
-    const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);   // 台灣日期（同 puzzle-core.js rzTwDay）
-    const n = play && play.day === today && Array.isArray(play.tries) ? play.tries.length : 0;
-    if (n && play.done) main = '今天玩過了，明天見';
-    else if (n) main = `進行中・已用 ${Math.min(n, MAX)}／${MAX} 次`;
-  }
   return `<div class="home-feature hf-rz${locked ? ' ff-locked' : ''}" data-razuru="1">
-    <div class="hf-label">🧩 Razuru 每日猜謎</div><div class="hf-main">${main}</div></div>`;
+    <div class="hf-label">🧩 Razuru 每日猜謎</div><div class="hf-main">${_rzPlayText(locked)}</div></div>`;
 }
 function _rzCardClick() {
   if (!canUse('dailyPuzzle')) { showAccessToast(); return; }
   openRazuru('home_card');
 }
+
+// 任務頁橫條（2026-12-06）：標題下、獎章橫幅（#badgeStrip，js/badges.js）下面，樣子比照它；權限、小字跟首頁卡片一樣。
+// 什麼時候畫：首頁卡片重畫的時候一起畫（renderHomeFeature 開頭：功能權限或身分變了、關面板、店家資料到了）＋切到任務頁
+//   （直接開任務頁、過了午夜）。內容沒變不重設，避免閃
+function _rzStripRender() {
+  const el = document.getElementById('rzStrip');
+  if (!el) return;
+  if (typeof canView !== 'function' || !canView('dailyPuzzle')) { el.style.display = 'none'; return; }
+  const locked = !canUse('dailyPuzzle');
+  const html = '<span class="rz-strip-icon" aria-hidden="true">🧩</span><span class="bdg-strip-text">' +
+    `<span class="bdg-strip-title">Razuru 每日猜謎</span><span class="bdg-strip-sub">${_rzPlayText(locked)}</span></span>` +
+    `<span class="bdg-strip-arrow">${icHtml('chevron-right')}</span>`;
+  if (el._lastSig !== html) { el._lastSig = html; el.innerHTML = html; }
+  el.classList.toggle('ff-locked', locked);
+  el.style.display = '';
+}
+document.getElementById('rzStrip')?.addEventListener('click', () => {
+  if (!canUse('dailyPuzzle')) { showAccessToast(); return; }
+  openRazuru('strip');
+});
 
 function _rzEnsurePanel() {
   if (document.getElementById('rzPanel')) return;
@@ -4779,7 +4815,7 @@ function closeRazuru() {
   if (window.Razuru) Razuru.close();
   document.getElementById('rzPanel').classList.remove('open');
   document.body.classList.remove('rz-open');
-  if (typeof renderHomeFeature === 'function') renderHomeFeature();   // 卡片上的「今天玩過沒」跟著更新
+  if (typeof renderHomeFeature === 'function') renderHomeFeature();   // 首頁卡片、任務頁橫條的「今天玩過沒」跟著更新
 }
 // 頁首「‹」、Escape：打開時 push 的那一筆還在就返回（popstate 再關），不在就直接關
 function _rzBack() {
@@ -5218,6 +5254,8 @@ async function loadHomeChallenge() {
 }
 
 function renderHomeFeature() {
+  // 任務頁的 Razuru 橫條跟首頁卡片同一個時機重畫（2026-12-06）；放最前面：店家資料還沒到（下面先 return）也要畫。出錯不拖垮首頁
+  try { _rzStripRender(); } catch (e) { console.warn('[razuru] 任務頁橫條', e); }
   const sec = document.getElementById('homeFeatureSec');
   const box = document.getElementById('homeFeature');
   if (!sec || !box || !Array.isArray(ALL_DATA)) return;
