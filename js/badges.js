@@ -188,6 +188,7 @@ function _bdgQuestReady() {
 
 // 年度積分（2026-12-06，annual-points-system.md §四 T8）：本人每一年的積分＋年度獎章，跟後台「重算等級」同一套
 // （annualComputeAll；警示用戶整個 0 分）。全破看任務頁讀到的活動（active／ended，同後台）。
+// 結算過的年份（2026-12-06，T10）用 users/{uid}.annual 存的那筆（登入時 auth.js 讀的 users 文件，不多讀）
 // ready＝資料到齊：猜謎讀成功、有尋寶的話打卡也讀到了；沒到齊時面板不顯示分數、不比對新獎章（_bdgCanCompare）
 function _bdgAnnualCompute() {
   const a = _bdgUid && _bdgCounts && _bdgCounts.annual;
@@ -199,6 +200,7 @@ function _bdgAnnualCompute() {
     warned: _bdgUserData.role === 'warned',
     puzzle: a.puzzle,
     quest:  { checkins: questOk ? _chQuestCheckins : [], challenges: chs },
+    settled: _bdgUserData.annual,
   }, _bdgConfig);
   out.ready = a.ok && (!a.hasQuest || questOk);
   return out;
@@ -734,6 +736,12 @@ function _bdgThisYear() {
   return typeof annualYearOfMs === 'function' ? annualYearOfMs(Date.now()) : 0;
 }
 
+// 那一年結算了沒（T10）：用的是存的那筆（annualSettledResult）才算；結算後才註冊、照舊算的不算
+function _bdgAnnualSettled(year) {
+  const r = _bdgAnnual && _bdgAnnual.results[year];
+  return !!(r && r.settled);
+}
+
 // 年度獎章看的分數叫什麼：「年度總積分」或來源名稱＋「積分」（例：猜謎積分）
 function _bdgAnnualSrcLabel(b) {
   if (b.source === 'total') return '年度總積分';
@@ -774,7 +782,9 @@ function _bdgAnnualDetailHtml(year) {
   const srcs = r.sources.map(s => {
     const def = yc.sources.find(x => x.id === s.id);
     const d = s.detail, lines = [];
-    if (s.type === 'puzzle') {
+    if (r.settled || !d) {   // 結算過的年份（T10）只存了分數，沒有每題、每站的明細（一般不會走到：結算的是過完的年份，這塊只畫今年）
+      lines.push(`${year} 年已結算：分數照結算時存的`);
+    } else if (s.type === 'puzzle') {
       const solved = d.items.filter(i => i.solved);
       const shop = solved.filter(i => i.shop).length;
       lines.push(`算分的題目 ${d.items.length} 題，猜中 ${solved.length} 題` + (shop ? `（剛好猜中照片那家 ${shop} 題）` : ''));
@@ -852,6 +862,7 @@ function _bdgDetailHtml(b) {
   if (b.kind === 'craft') notes.push('經協會確認');
   if (b.kind === 'fixed' && BDG_PUZZLE_NOTE[b.source]) notes.push(BDG_PUZZLE_NOTE[b.source]);
   if (b.kind === 'annual') notes.push(`年度獎章：看 ${b.year} 年（台灣時間）的${escapeHtml(_bdgAnnualSrcLabel(b))}，每年重新算`);
+  if (b.kind === 'annual' && _bdgAnnualSettled(b.year)) notes.push(`${b.year} 年已結算：分數和級數固定，不再變動`);
   if (b.tier > 0) notes.push(`點數 +${b.points}` + (b.activity ? `（活動獎章 ×${cfg.activityMultiplier}）` : ''));
 
   // 級別表：已拿到的級是按鈕，點了改掛那一級的稱號（_bdgSetTitleTier）；正在用的那一級標「使用中」

@@ -288,6 +288,8 @@ function badgePointsAt(b, tier, cfg) {
 //            type 'quest'＝尋寶（challengeIds：算哪些活動；perStation 每站；fullClear 全破加分）。inTotal:false＝不算進總積分
 //   badges： 每枚年度獎章看一個來源（source＝來源 id）或總積分（'total'），5 級門檻、每級名稱；名稱程式自動加年份
 // 年份一律台灣時間：猜謎看題目日期（題號→日期），尋寶看每站打卡時間（補登＝補登那天）。
+// 年度結算（2026-12-06，T10）：後台按「結算」把每個人那年的分數、級數存進 users/{uid}.annual[年]，最後在
+// meta/annualConfig.settled[年] 記結算時間。結算過的年份只看存的那筆（不再跟著設定、紀錄變）；這個人沒有那筆（結算後才註冊）才照舊算。
 var ANNUAL_TW_OFFSET_MS = 8 * 3600 * 1000;
 var ANNUAL_SOURCE_TYPES = ['puzzle', 'quest'];
 var ANNUAL_MAX_TIERS = 5;
@@ -297,7 +299,8 @@ function _annualNums(arr) {
 }
 function _annualNum(v) { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; }
 
-// meta/annualConfig 整份 → { years: { '2027': { sources, badges } } }；格式不對的列直接略過（後台存檔前會先擋）
+// meta/annualConfig 整份 → { years: { '2027': { sources, badges } }, settled: { '2027': { at } } }；格式不對的列直接略過（後台存檔前會先擋）
+// settled＝已經結算的年份（T10；at＝結算時間的毫秒，讀不到是 null）：只收有設定的年份
 function annualMergeConfig(remote) {
   const r = (remote && typeof remote === 'object') ? remote : {};
   const ys = (r.years && typeof r.years === 'object') ? r.years : {};
@@ -328,7 +331,13 @@ function annualMergeConfig(remote) {
       .filter(b => b.thresholds.length);
     years[y] = { sources, badges };
   });
-  return { years };
+  const st = (r.settled && typeof r.settled === 'object' && !Array.isArray(r.settled)) ? r.settled : {};
+  const settled = {};
+  Object.keys(st).filter(y => years[y] && st[y] && typeof st[y] === 'object' && !Array.isArray(st[y])).forEach(y => {
+    const at = st[y].at;
+    settled[y] = { at: at && typeof at.toMillis === 'function' ? at.toMillis() : (typeof at === 'number' && Number.isFinite(at) ? at : null) };
+  });
+  return { years, settled };
 }
 
 // 毫秒 → 台灣時間的年份（不是數字＝null；null、'' 不當成 1970）
@@ -433,8 +442,46 @@ function annualCompute(input) {
   return { year, warned, sources, total };
 }
 
+// ── 年度結算（2026-12-06，T10）──
+// users/{uid}.annual[年] 存的那一筆 → { total, scores: {來源 id: 分}, tiers: {獎章 id: 級}, warned }；不是物件（沒有、壞掉）回 null
+function _annualSettledRecord(rec) {
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
+  const map = (o, f) => {
+    const out = Object.create(null);   // 沒有原型：id 撞到 constructor 之類也不會拿到怪東西
+    if (o && typeof o === 'object' && !Array.isArray(o)) Object.keys(o).forEach(k => { out[k] = f(o[k]); });
+    return out;
+  };
+  return {
+    total: _annualNum(rec.total),
+    scores: map(rec.scores, _annualNum),
+    tiers: map(rec.tiers, v => Math.min(ANNUAL_MAX_TIERS, Math.floor(_annualNum(v)))),
+    warned: rec.warned === true,
+  };
+}
+
+// 結算過的年份：用存的那筆，排成跟 annualCompute 一樣的形狀（名稱、算不算總積分照設定；沒有明細 detail）。
+// warned＝現在是不是警示用戶：結算之後才被設成警示，警示期間一樣整個不算，解除後恢復存的（August 2026-12-06 定）
+function annualSettledResult(record, config, year, warned) {
+  const rec = _annualSettledRecord(record) || _annualSettledRecord({});
+  const cfg = config || { sources: [], badges: [] };
+  const w = !!warned;
+  const sources = cfg.sources.map(s => ({ id: s.id, name: s.name, type: s.type, inTotal: s.inTotal, score: w ? 0 : (rec.scores[s.id] || 0), detail: null }));
+  return { year: Number(year), warned: w, settled: true, sources, total: w ? 0 : rec.total, tiers: w ? Object.create(null) : rec.tiers };
+}
+
+// 後台「結算」要存的那一筆：annualCompute 的結果＋annualBadgesOf 的級數（警示用戶照 T7 是 0 分，記 warned: true）
+function annualSettleRecord(result, badges) {
+  const res = result || { year: 0, sources: [], total: 0 };
+  const pre = 'annual:' + res.year + ':';
+  const scores = {}, tiers = {};
+  res.sources.forEach(s => { scores[s.id] = s.score; });
+  (badges || []).forEach(b => { if (b && String(b.key).startsWith(pre)) tiers[String(b.key).slice(pre.length)] = b.tier; });
+  return { total: res.total, scores, tiers, warned: !!res.warned };
+}
+
 // 年度獎章：annualCompute 的結果 → badgeCompute 的 input.annual。點數 ×1、不標活動類（6a）；
 // key＝annual:年:id（每年各自一枚，稱號、精選、已看過的紀錄分開）；名稱和級名前面自動加年份（6c）
+// 結算過的年份（annualSettledResult）：級數用存的，不照門檻重算
 function annualBadgesOf(result, yearCfg, badgeCfg) {
   const bc = badgeCfg || badgeMergeConfig(null);
   const res = result || { year: 0, sources: [], total: 0 };
@@ -442,7 +489,7 @@ function annualBadgesOf(result, yearCfg, badgeCfg) {
   const scoreOf = id => id === 'total' ? res.total : ((res.sources.find(s => s.id === id) || {}).score || 0);
   return ((yearCfg && yearCfg.badges) || []).map(def => {
     const value = scoreOf(def.source);
-    const tier = _badgeTier(value, def.thresholds);
+    const tier = res.settled ? Math.min(def.thresholds.length, (res.tiers && res.tiers[def.id]) || 0) : _badgeTier(value, def.thresholds);
     return {
       key: 'annual:' + y + ':' + def.id, kind: 'annual', year: Number(y), source: def.source,
       name: y + ' ' + def.name, icon: def.icon, image: def.image, text: '',
@@ -453,15 +500,20 @@ function annualBadgesOf(result, yearCfg, badgeCfg) {
   });
 }
 
-// 設定裡每一年都算（前台、後台「重算等級」用）：data＝{ warned, puzzle, quest }（同 annualCompute）
-// 回傳 { results: { '2027': annualCompute 結果 }, badges: [所有年份的年度獎章] }
+// 設定裡每一年都算（前台、後台「重算等級」用）：data＝{ warned, puzzle, quest, settled }（前三個同 annualCompute；
+// settled＝這個人的 users/{uid}.annual，年度結算存的）。結算過的年份（annualCfg.settled）用存的那筆；沒有那筆才照舊算
+// 回傳 { results: { '2027': annualCompute 或 annualSettledResult 的結果 }, badges: [所有年份的年度獎章] }
 function annualComputeAll(annualCfg, data, badgeCfg) {
   const ys = (annualCfg && annualCfg.years) || {};
+  const st = (annualCfg && annualCfg.settled) || {};
   const d = data || {};
+  const mine = (d.settled && typeof d.settled === 'object' && !Array.isArray(d.settled)) ? d.settled : {};
   const results = {};
   let badges = [];
   Object.keys(ys).sort().forEach(y => {
-    results[y] = annualCompute({ config: ys[y], year: y, warned: d.warned, puzzle: d.puzzle, quest: d.quest });
+    const rec = st[y] && Object.prototype.hasOwnProperty.call(mine, y) ? _annualSettledRecord(mine[y]) : null;
+    results[y] = rec ? annualSettledResult(rec, ys[y], y, d.warned)
+      : annualCompute({ config: ys[y], year: y, warned: d.warned, puzzle: d.puzzle, quest: d.quest });
     badges = badges.concat(annualBadgesOf(results[y], ys[y], badgeCfg));
   });
   return { results, badges };
