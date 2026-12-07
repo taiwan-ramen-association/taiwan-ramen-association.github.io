@@ -124,7 +124,9 @@ body.dark .rz-panel .pz-lbtn-ig { background: #2a1020; color: #e06090; }
   background: var(--white); border: 1px solid var(--line); border-radius: 10px;
   padding: 8px 10px; font-size: 13px;
 }
-.rz-panel .pz-try.hit { border-color: var(--open-txt); }
+/* 過關的那一猜加綠框：✅ 猜中，🟦 同品牌其他分店（2026-12-03 起也算過關；2026-12-07 補上） */
+.rz-panel .pz-try.hit,
+.rz-panel .pz-try.brand { border-color: var(--open-txt); }
 .rz-panel .pz-try-emoji { font-size: 16px; flex-shrink: 0; }
 .rz-panel .pz-try-name { flex: 1; min-width: 0; }
 .rz-panel .pz-try-name small { margin-left: 6px; font-size: 11px; color: var(--stone); }

@@ -242,7 +242,7 @@
     $('pzNotice').hidden = false;
   }
 
-  // 登入者的身分（users/{uid}.role）：同一個帳號讀過就記住（權限檢查和練習模式共用；2026-12-01 從 passGate 抽出來）
+  // 登入者的身分（users/{uid}.role）：同一個帳號讀過就記住（權限檢查、練習模式、年度那行、存成績前的 settleRole 共用；2026-12-01 從 passGate 抽出來）
   // finder 已經讀好這個帳號的身分（js/auth.js currentUserRole）就直接用，還沒讀好才自己讀
   let roleCache = null;
   async function readRole() {
@@ -1471,12 +1471,19 @@
   }
 
   // 警示用戶（2026-12-04，annual-points-system.md T5）：照樣能玩，成績照訪客的方式只存在這台裝置，不寫進帳號（firestore.rules 也擋）。
-  // 看 finder 已經讀好的身分（js/auth.js：_memberRoleKnown 是 true 時 isWarned 才可信）；還不知道就照一般會員去寫，
-  // 被規則擋下就跟寫入失敗一樣先存在這台裝置
+  // 身分先看 finder 已經讀好的（js/auth.js：_memberRoleKnown 是 true 時 isWarned 才可信）；finder 還沒讀好就看 readRole() 讀到的（roleCache）
   function restricted() {
-    return !!S.user && typeof _memberRoleKnown !== 'undefined' && _memberRoleKnown === true
-      && typeof isWarned !== 'undefined' && isWarned === true
-      && !!auth.currentUser && auth.currentUser.uid === S.user.uid;
+    if (!S.user || !auth.currentUser || auth.currentUser.uid !== S.user.uid) return false;
+    if (typeof _memberRoleKnown !== 'undefined' && _memberRoleKnown === true) return typeof isWarned !== 'undefined' && isWarned === true;
+    return !!roleCache && roleCache.uid === S.user.uid && roleCache.role === 'warned';
+  }
+  // 存成績、併裝置成績之前先確定身分（2026-12-07）：finder 還沒讀好（重新整理、一打開就是結束畫面、剛登入）就用 readRole() 自己讀一次 users
+  // （同一個帳號只讀一次，跟權限檢查、年度那行共用）；讀不到才照一般會員去寫，被規則擋下就跟寫入失敗一樣先存在這台裝置。
+  // 之前是直接照一般會員去寫：警示用戶重新整理時被規則擋下，結果下方寫成「暫時存在這台裝置，下次打開這頁會再存到帳號」
+  async function settleRole() {
+    if (!S.user || !auth.currentUser || auth.currentUser.uid !== S.user.uid) return;
+    if (typeof _memberRoleKnown !== 'undefined' && _memberRoleKnown === true) return;
+    try { await readRole(); } catch (e) { console.error('[razuru] users', e); }
   }
 
   // 記一題成績，回傳最新成績（顯示用）。試玩日沒有題號，不記。
@@ -1484,6 +1491,7 @@
   // extra＝{ m, p }：猜中分店或只有品牌、題目代號（年度積分用，2026-12-03；puzzle-schema.md §一 4.）
   async function recordResult(number, n, solved, extra) {
     if (!number) return null;
+    if (S.user) await settleRole();
     if (S.user && !restricted()) {
       try {
         const base = await readAccount();
@@ -1512,6 +1520,7 @@
   // 登入時：這台裝置上的成績（訪客時玩的、或寫入失敗暫存的）併進帳號，成功才刪。回傳有沒有搬過去
   // 警示用戶不併（成績留在這台裝置）
   async function syncDevice() {
+    await settleRole();
     if (restricted()) return false;
     const local = rzCleanStats(lsGet(LS_RESULTS));
     if (!local) return false;
