@@ -162,6 +162,38 @@ main { max-width: 720px; margin: 0 auto; padding: 18px 16px 60px; }
 /* 列表模式下勾選改成靠右的固定欄位；未選中時保留空間，避免整列左右跳動 */
 .v-grid.v-list .v-check { position: static; flex: none; width: 24px; height: 24px; font-size: 13px; }
 
+/* 候選連結（2026-12-09）：頭像右下角的小圓鈕，點了另開分頁看候選的 IG／FB，不算選。
+   .v-linkbox 疊在頭像上、跟頭像一樣大，本身不吃點擊，只有裡面的 .v-link 吃；
+   .v-link 看起來 30px，可以點的範圍是 44px（手機手指的最小建議尺寸） */
+.v-linkbox { position: absolute; top: 0; left: 0; width: 100%; aspect-ratio: 1; pointer-events: none; z-index: 2; }
+.v-link {
+  position: absolute; right: -8px; bottom: -8px; width: 44px; height: 44px;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: auto; color: var(--ink); text-decoration: none; -webkit-tap-highlight-color: transparent;
+}
+.v-link-dot {
+  width: 30px; height: 30px; box-sizing: border-box; border-radius: 50%; gap: 5px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--white); border: 1px solid var(--line); box-shadow: 0 1px 4px rgba(26,18,9,0.22);
+  transition: transform 0.12s;
+}
+.v-link:active .v-link-dot { transform: scale(0.9); }
+.v-link-txt { display: none; }
+/* 列表檢視：改成勾選左邊的小膠囊（圖示＋「IG」） */
+.v-grid.v-list .v-linkbox { position: static; width: auto; aspect-ratio: auto; flex: none; pointer-events: auto; }
+.v-grid.v-list .v-link { position: static; width: auto; padding: 0 2px; }
+.v-grid.v-list .v-link-dot { width: auto; padding: 0 10px; border-radius: 999px; box-shadow: none; }
+.v-grid.v-list .v-link-txt { display: inline; font-size: 12px; font-weight: 600; }
+.v-linkhint {
+  margin-bottom: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--white); font-size: 13px; line-height: 1.7; color: var(--ink);
+}
+.v-linkhint-dot {
+  display: inline-flex; vertical-align: -6px; width: 22px; height: 22px; box-sizing: border-box;
+  border-radius: 50%; border: 1px solid var(--line); align-items: center; justify-content: center;
+}
+.v-linkhint-dot svg { width: 13px; height: 13px; }
+
 /* 送出列（合格且未投時才出現）*/
 .v-submitbar {
   position: sticky; bottom: 0; margin: 16px -16px -60px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
@@ -399,6 +431,89 @@ function fmtTs(ts) {
   return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+// ── 候選連結（2026-12-09，voting-system.md「候選連結」）────────────────────────
+// options[].link（選填）：讓投票者先看候選的 IG／FB 再決定。頭像右下角放小圓鈕，點了另開分頁；
+// 點卡片其他地方才是選（bindApp 擋掉連結的點擊）。只接受 https://，其他（http、javascript: 等）當沒填。
+// 圖示看網域自動判斷：要支援新平台（Threads、YouTube…）在 LINK_KINDS 加一行，資料不用改。
+// ⚠️ 後台 admin-bundle.js 的 VT_LINK_KINDS／vtLinkInfo 是同一套判斷，改這裡要一起改（tests/vote-link.test.js 會比對）。
+const LINK_KINDS = [
+  { kind: 'ig', name: 'IG', hosts: ['instagram.com'] },
+  { kind: 'fb', name: 'FB', hosts: ['facebook.com', 'fb.com', 'fb.me'] },
+];
+const LINK_WEB = { kind: 'web', name: '網頁' };
+function linkInfo(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!/^https:\/\//i.test(s)) return null;
+  let u;
+  try { u = new URL(s); } catch (e) { return null; }
+  const host = u.hostname.toLowerCase();
+  const k = LINK_KINDS.find(x => x.hosts.some(h => host === h || host.endsWith('.' + h))) || LINK_WEB;
+  return { href: u.href, kind: k.kind, name: k.name };
+}
+const LINK_ICON = {
+  ig: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="0.6" fill="currentColor"/></svg>',
+  fb: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>',
+  web: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>',
+};
+function renderLink(o) {
+  const lk = linkInfo(o.link);
+  if (!lk) return '';
+  return `<span class="v-linkbox"><a class="v-link" href="${esc(lk.href)}" target="_blank" rel="noopener noreferrer"
+      aria-label="看 ${esc(o.label || o.id)} 的 ${esc(lk.name)}（另開分頁）"><span class="v-link-dot">${LINK_ICON[lk.kind]}<span class="v-link-txt">${esc(lk.name)}</span></span></a></span>`;
+}
+// 票匭裡有任何連結才出現；圖示只有一種就用那種，混著就用一般連結圖示
+function renderLinkHint(b, canVote) {
+  const kinds = [...new Set(b.options.map(o => (linkInfo(o.link) || {}).kind).filter(Boolean))];
+  if (!kinds.length) return '';
+  const names = kinds.map(k => (LINK_KINDS.find(x => x.kind === k) || LINK_WEB).name).join('／');
+  const dot = `<span class="v-linkhint-dot">${LINK_ICON[kinds.length === 1 ? kinds[0] : 'web']}</span>`;
+  return `<div class="v-linkhint">${canVote
+    ? `點頭像＝選人；點 ${dot} 先看候選的 ${esc(names)}（另開分頁，已選的不會不見）`
+    : `點 ${dot} 可以先看候選的 ${esc(names)}（另開分頁）`}</div>`;
+}
+
+// ── 暫存已選（2026-12-09）──────────────────────────────────────────────────
+// 投票者會點候選的連結出去看；從 LINE／IG 的內建瀏覽器回來時常常整頁重新載入，
+// 已選的只存在記憶體裡就全沒了（要選滿 15 個的場次特別痛）。
+// 所以每次勾選都在這支手機存一份（localStorage，場次＋帳號分開），登入後還沒投的票匭就還原；
+// 送出成功就清掉。只是方便用：真正的票只在送出那一刻寫進 Firestore，rules 照樣擋。
+const DRAFT_PREFIX = 'vote_draft:';
+const DRAFT_TTL = 14 * 86400 * 1000;   // 太舊的不還原（場次早就結束了）
+const draftKey = uid => DRAFT_PREFIX + _voteId + ':' + uid;
+function saveDraft() {
+  if (!_user || !_voteId) return;
+  const boxes = {};
+  _boxes.forEach(b => {
+    const s = _picks[b.id];
+    if (s && s.size && !_myBallots[b.id]) boxes[b.id] = [...s];
+  });
+  try {
+    if (Object.keys(boxes).length) localStorage.setItem(draftKey(_user.uid), JSON.stringify({ at: Date.now(), boxes }));
+    else localStorage.removeItem(draftKey(_user.uid));
+  } catch (e) { /* 無痕模式、空間滿：存不了就算了，照常可以投 */ }
+}
+// 先清空所有票匭的勾選（不留上一個帳號的），再還原這個帳號的暫存。
+// 只還原「現在能投、這個票匭還沒投、候選還在」的，超過可投數的捨去。回傳還原了幾個
+function restoreDraft(uid) {
+  _boxes.forEach(b => { _picks[b.id] = new Set(); });
+  if (windowState() !== 'open' || !(_eligible && _eligible.ok)) return 0;
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(draftKey(uid)) || 'null'); } catch (e) { d = null; }
+  if (!d || typeof d !== 'object' || !d.boxes || typeof d.boxes !== 'object') return 0;
+  if (!(Date.now() - Number(d.at) < DRAFT_TTL)) return 0;
+  let n = 0;
+  _boxes.forEach(b => {
+    const ids = Array.isArray(d.boxes[b.id]) ? d.boxes[b.id] : [];
+    if (_myBallots[b.id] || !ids.length) return;
+    const valid = new Set(b.options.map(o => o.id));
+    ids.forEach(id => {
+      if (valid.has(id) && _picks[b.id].size < b.votesPerUser) _picks[b.id].add(id);
+    });
+    n += _picks[b.id].size;
+  });
+  return n;
+}
+
 // ── 登入 ────────────────────────────────────────────────────────────────────
 function doGoogleSignIn() {
   document.getElementById('privacyModal').classList.remove('open');
@@ -464,6 +579,7 @@ async function startJudge() {
     let r;
     try { r = await callJudgeLogin(_voteId, JUDGE_CODE); }
     catch (e) { console.error('[vote] judgeLogin 呼叫失敗', e); r = { ok: false, status: 'network' }; }
+    let restored = 0;
     if (r && r.ok) {
       await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
       const cred = await auth.signInWithCustomToken(r.token);
@@ -473,6 +589,7 @@ async function startJudge() {
       badge.textContent = '評審｜' + _judgeName;
       badge.style.display = 'inline';
       await loadUserState(_user.uid);
+      restored = restoreDraft(_user.uid);
     } else {
       _judgeError = (r && r.status) || 'bad-link';
       // 同一個分頁之前登入過（例如開著頁面過了截止時間再重新整理）：一併登出，不留評審身分
@@ -480,6 +597,7 @@ async function startJudge() {
       _user = null;
     }
     render();
+    if (restored) toast(`已還原你之前選的 ${restored} 個（還沒送出）`);
   } catch (e) {
     console.error('[vote] 評審登入失敗', e);
     renderFatal('載入失敗', '這是暫時性的讀取問題，請重新整理頁面再試一次。');
@@ -849,6 +967,7 @@ function renderCandidates(b, ws) {
         <div class="v-label">${esc(o.label || o.id)}</div>
         ${o.subLabel ? `<div class="v-sub">${esc(o.subLabel)}</div>` : ''}
       </div>
+      ${renderLink(o)}
       <div class="v-check">✓</div>
     </div>`;
   }).join('');
@@ -868,6 +987,7 @@ function renderCandidates(b, ws) {
 
   return (showSearch ? `<input class="v-search" data-search-for="${esc(b.id)}" placeholder="搜尋候選名稱…" autocomplete="off">` : '')
     + (canVote ? '' : `<div class="v-count">共 ${b.options.length} 個候選${votesRuleText(b)}</div>`)
+    + renderLinkHint(b, canVote)
     + grid
     + (canVote ? `<div class="v-submitbar">
         <div class="v-count" data-counter="${esc(b.id)}">${counterHTML(b, picked.size)}</div>
@@ -938,7 +1058,11 @@ function bindApp() {
   }));
 
   app.querySelectorAll('.v-card:not(.readonly)').forEach(card => {
-    card.addEventListener('click', () => togglePick(card.dataset.box, card.dataset.opt, card));
+    card.addEventListener('click', e => {
+      // 點頭像右下角的連結＝另開分頁看 IG／FB（<a> 自己會開），不要順便勾選
+      if (e.target.closest('.v-link')) return;
+      togglePick(card.dataset.box, card.dataset.opt, card);
+    });
   });
 
   app.querySelectorAll('.v-search').forEach(inp => {
@@ -997,6 +1121,7 @@ function togglePick(boxId, optId, cardEl) {
   if (counter) counter.innerHTML = counterHTML(b, set.size);
   const btn = document.querySelector(`[data-submit="${CSS.escape(boxId)}"]`);
   if (btn) btn.disabled = set.size < b.minPicks;
+  saveDraft();
 }
 
 // 送出前一定要攔一次：rules 把 update / delete 完全封死，投出即定終身
@@ -1041,6 +1166,7 @@ async function submitBallot() {
       });
     _myBallots[boxId] = { choices };
     _picks[boxId] = new Set();
+    saveDraft();   // 投過的票匭不再暫存（全部投完就整筆刪掉）
     document.getElementById('confirmModal').classList.remove('open');
     _pendingSubmitBoxId = null;
     render();
@@ -1107,8 +1233,16 @@ else auth.onAuthStateChanged(async user => {
       await loadVote();
       if (!_vote) return;
     }
-    if (user) await loadUserState(user.uid);
+    // 還原這個帳號的暫存勾選；登出就清掉（不留上一個帳號選的）
+    let restored = 0;
+    if (user) {
+      await loadUserState(user.uid);
+      restored = restoreDraft(user.uid);
+    } else {
+      _boxes.forEach(b => { _picks[b.id] = new Set(); });
+    }
     render();
+    if (restored) toast(`已還原你之前選的 ${restored} 個（還沒送出）`);
   } catch (e) {
     // 安全網：這個 handler 是 async，未捕捉的例外只會變成 unhandled rejection，
     // 畫面會永遠停在「載入中…」，使用者連「出錯了」都看不到
