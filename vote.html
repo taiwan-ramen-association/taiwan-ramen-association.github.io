@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>人氣投票 ─ 台灣拉麵協會</title>
+<title>投票 ─ 台灣拉麵協會</title>
 <link rel="canonical" href="https://www.taiwanramen.org/vote.html">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
-<meta name="description" content="台灣拉麵協會人氣投票，選出你心中最愛的那一碗。">
+<meta name="description" content="台灣拉麵協會的投票頁。">
 <meta property="og:site_name" content="台灣拉麵協會">
 <meta property="og:type" content="website">
-<meta property="og:title" content="人氣投票 ─ 台灣拉麵協會">
-<meta property="og:description" content="選出你心中最愛的那一碗。">
+<meta property="og:title" content="投票 ─ 台灣拉麵協會">
+<meta property="og:description" content="台灣拉麵協會的投票頁。">
 <meta property="og:url" content="https://www.taiwanramen.org/vote.html">
 <script>if(localStorage.getItem('darkMode')==='1')document.documentElement.classList.add('dark-early');</script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
@@ -49,6 +49,9 @@ header h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.5px; }
   font-size: 13px; padding: 5px 12px; border-radius: 999px; cursor: pointer; font-family: inherit;
 }
 #userAvatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; display: none; border: 1.5px solid rgba(255,255,255,0.6); }
+/* 評審模式（2026-12-08）：頂端顯示「評審｜名稱」，取代登入鈕；不顯示評審編號 */
+#judgeBadge { display: none; font-size: 13px; font-weight: 700; color: var(--white); max-width: 50vw;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 main { max-width: 720px; margin: 0 auto; padding: 18px 16px 60px; }
 
@@ -56,7 +59,7 @@ main { max-width: 720px; margin: 0 auto; padding: 18px 16px 60px; }
 .v-head { margin-bottom: 16px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .v-head-main { min-width: 0; }
 .v-title { font-size: 21px; font-weight: 800; line-height: 1.35; }
-.v-desc { font-size: 14px; color: var(--stone); line-height: 1.7; margin-top: 6px; }
+.v-desc { font-size: 14px; color: var(--stone); line-height: 1.7; margin-top: 6px; white-space: pre-line; }
 .v-window { font-size: 12px; color: var(--muted); margin-top: 8px; }
 
 /* 狀態橫幅：未登入 / 不合格 / 未開始 / 已結束 / 計票中 */
@@ -255,9 +258,10 @@ body.dark .v-voted-mask { background: rgba(20,18,16,0.74); }
 <body>
 
 <header>
-  <h1>🗳 人氣投票</h1>
+  <h1>🗳 投票</h1>
   <div class="hdr-right">
     <a href="finder.html">← 拉麵搜尋器</a>
+    <span id="judgeBadge"></span>
     <button id="loginBtn">登入</button>
     <img id="userAvatar" alt="">
   </div>
@@ -312,6 +316,8 @@ body.dark .v-voted-mask { background: rgba(20,18,16,0.74); }
     <div class="fmod-scroll">
       <ul class="v-confirm-list" id="confirmList"></ul>
       <p style="margin-top:14px;font-size:13px;line-height:1.7" class="v-warn">送出後無法更改或撤回，請確認後再送出。</p>
+      <!-- 評審模式才顯示（2026-12-08）：投票＝同意擔任評審，在送出那一刻再講一次 -->
+      <p id="confirmJudgeNote" style="display:none;margin-top:8px;font-size:13px;line-height:1.7">送出即表示您同意擔任本場評審，並遵守邀請信中的約定（公開列名、保密、利益迴避）。</p>
     </div>
     <div class="fmod-footer">
       <button class="fmod-google-btn" id="confirmSubmitBtn">確認送出</button>
@@ -339,9 +345,20 @@ const firebaseConfig = {
   appId: "1:66234065738:web:eb9fc4348a942da66ad7b3"
 };
 firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-const db   = firebase.firestore();
+
+// ── 評審模式（2026-12-08，ramen-finder-notes/voting-system.md「評審場次」）──────────────
+// 網址帶 j=（邀請信的專屬連結）就是評審：用雲端函式 judgeLogin 把代碼換成登入憑證。
+// 登入在另一個 Firebase 實例 'judge'：同一個瀏覽器原本的 Google 登入（預設實例，finder 共用）完全不動，
+// 而且只維持到關掉分頁（SESSION）。評審沒有會員資料，只能投這一場（firestore.rules isActiveJudge）。
+// 評審模式不讀 featureFlags、不讀 users：功能開關是給會員看的，評審的門檻是名冊＋期間（函式和 rules 都會查）。
+const JUDGE_CODE = (new URLSearchParams(location.search).get('j') || '').trim();
+const JUDGE_MODE = !!JUDGE_CODE;
+const _fbApp = JUDGE_MODE ? firebase.initializeApp(firebaseConfig, 'judge') : firebase.app();
+const auth = _fbApp.auth();
+const db   = _fbApp.firestore();
 const provider = new firebase.auth.GoogleAuthProvider();
+let _judgeName = '';       // 名冊上的名稱（頂端顯示；編號只在後台）
+let _judgeError = null;    // judgeLogin 沒發憑證的原因：bad-link／disabled／not-open／closed／network
 
 const SEARCH_THRESHOLD = 30;   // 候選超過這個數量才顯示搜尋框（規格 §一-16）
 
@@ -401,9 +418,73 @@ document.getElementById('loginBtn').addEventListener('click', () => {
   if (_user) { auth.signOut(); return; }
   document.getElementById('privacyModal').classList.add('open');
 });
-auth.getRedirectResult().catch(err => {
-  if (err.code && err.code !== 'auth/no-auth-event') console.error('[vote] getRedirectResult', err.code, err.message);
-});
+if (!JUDGE_MODE) {
+  auth.getRedirectResult().catch(err => {
+    if (err.code && err.code !== 'auth/no-auth-event') console.error('[vote] getRedirectResult', err.code, err.message);
+  });
+}
+
+// ── 評審登入 ────────────────────────────────────────────────────────────────
+// 呼叫雲端函式 judgeLogin（onCall 的格式，直接用 fetch，不多載 functions SDK；同 js/scan.js）。
+// 評審這時還沒登入，所以不帶 Authorization。回傳 { ok, status, token, name }（見 functions/judge.js）
+async function callJudgeLogin(voteId, code) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const res = await fetch(`https://asia-east1-${firebaseConfig.projectId}.cloudfunctions.net/judgeLogin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: { voteId, code } }),
+      signal: ctl.signal,
+    });
+    const j = await res.json();
+    if (!j || !j.result) throw new Error((j && j.error && j.error.message) || 'HTTP ' + res.status);
+    return j.result;
+  } finally { clearTimeout(timer); }
+}
+
+// 連結打不開的原因，講成評審能照著做的話（不說技術細節）
+const JUDGE_ERR = {
+  'bad-link': ['這個連結無效', '請從邀請信直接點開專屬連結（不要只複製一部分）；還是打不開的話，請回覆邀請信聯絡協會。'],
+  'disabled': ['這個連結已停用', '請回覆邀請信聯絡協會。'],
+  'not-open': ['投票尚未開放', '請在邀請信寫的投票期間再點一次連結。'],
+  'closed':   ['投票已截止', '專屬連結已經失效。結果公布後，可以在這個頁面查看。'],
+  'network':  ['連線失敗', '請確認網路連線，再重新整理頁面一次。'],
+};
+
+// 評審模式的啟動：先載場次（公開可讀）→ 用代碼換憑證 → 登入 → 讀自己的票
+async function startJudge() {
+  document.getElementById('loginBtn').style.display = 'none';
+  try {
+    if (!new URLSearchParams(location.search).get('id')) {
+      renderFatal('連結不完整', '請從邀請信直接點開專屬連結；還是打不開的話，請回覆邀請信聯絡協會。');
+      return;
+    }
+    await loadVote();
+    if (!_vote) return;
+    let r;
+    try { r = await callJudgeLogin(_voteId, JUDGE_CODE); }
+    catch (e) { console.error('[vote] judgeLogin 呼叫失敗', e); r = { ok: false, status: 'network' }; }
+    if (r && r.ok) {
+      await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+      const cred = await auth.signInWithCustomToken(r.token);
+      _user = cred.user;
+      _judgeName = r.name || '';
+      const badge = document.getElementById('judgeBadge');
+      badge.textContent = '評審｜' + _judgeName;
+      badge.style.display = 'inline';
+      await loadUserState(_user.uid);
+    } else {
+      _judgeError = (r && r.status) || 'bad-link';
+      // 同一個分頁之前登入過（例如開著頁面過了截止時間再重新整理）：一併登出，不留評審身分
+      if (auth.currentUser) await auth.signOut().catch(() => {});
+      _user = null;
+    }
+    render();
+  } catch (e) {
+    console.error('[vote] 評審登入失敗', e);
+    renderFatal('載入失敗', '這是暫時性的讀取問題，請重新整理頁面再試一次。');
+  }
+}
 
 // ── 功能權限（meta/featureFlags.vote）──────────────────────────────────────
 // 本頁不吃 js/auth.js（獨立頁、自帶 Firebase init），故在此複製 auth.js 的角色階層。
@@ -479,6 +560,7 @@ async function loadVote() {
   }
   if (!doc.exists) { renderFatal('找不到這場投票'); return; }
   _vote = doc.data();
+  document.title = (_vote.title || '投票') + ' ─ 台灣拉麵協會';
 
   const order = Array.isArray(_vote.boxOrder) ? _vote.boxOrder : [];
   let snaps;
@@ -496,6 +578,8 @@ async function loadVote() {
     id: s.id,
     name: s.data().name || '',
     votesPerUser: Number(s.data().votesPerUser) || 1,
+    // 至少要選幾間（2026-12-08）：沒設或 null＝1，跟 firestore.rules minPicks() 一樣
+    minPicks: Math.max(1, Number(s.data().minPicks) || 1),
     pickCount: s.data().pickCount ?? null,
     options: Array.isArray(s.data().options) ? s.data().options : [],
   }));
@@ -534,6 +618,12 @@ function needsWhitelist(v) {
 // 前台的資格判定要與 rules 同一套條件，但目的不同：
 // rules 負責「擋」，這裡負責「講清楚是哪一條沒過」。只說「無資格」等於沒說。
 async function checkEligibility(uid) {
+  // 評審：judgeLogin 已經查過名冊和期間才發憑證，rules 送出時會再擋一次；評審沒有 users 文件，不往下查
+  if (JUDGE_MODE) return { ok: true, reasons: [] };
+  // 評審場次用 Google 帳號登入的人（會員）：不能投，也不必列帳號日期那些條件
+  if (_vote.judgesOnly === true) {
+    return { ok: false, reasons: ['本場只開放受邀評審投票，評審請使用邀請信裡的專屬連結。'] };
+  }
   // 白名單場次先查名單（本人只讀得到自己那份）。不在名單的人不再列帳號日期、活動門檻——
   // 講了反而像是補齊條件就能投
   if (needsWhitelist(_vote)) {
@@ -636,7 +726,7 @@ function renderHead(ws) {
     </div>` : '';
   return `<div class="v-head">
     <div class="v-head-main">
-      <div class="v-title">${esc(_vote.title || '人氣投票')}</div>
+      <div class="v-title">${esc(_vote.title || '投票')}</div>
       ${_vote.description ? `<div class="v-desc">${esc(_vote.description)}</div>` : ''}
       ${win ? `<div class="v-window">${esc(win)}</div>` : ''}
     </div>
@@ -647,6 +737,16 @@ function renderHead(ws) {
 function renderBanner(ws) {
   if (ws === 'published') {
     return _results ? '' : `<div class="v-banner"><div class="v-banner-title">計票中</div>投票已結束，結果整理完成後會在此公布。</div>`;
+  }
+  // 評審連結打不開：講原因（已公布的場次照樣看結果，上面已經處理）
+  if (JUDGE_MODE && _judgeError) {
+    const [title, hint] = JUDGE_ERR[_judgeError] || JUDGE_ERR['bad-link'];
+    return `<div class="v-banner alert"><div class="v-banner-title">${esc(title)}</div>${esc(hint)}</div>`;
+  }
+  // 評審場次、沒帶專屬連結的人（不論有沒有用 Google 登入）：只能看，不給登入鈕
+  if (!JUDGE_MODE && _vote.judgesOnly === true && ws !== 'closed') {
+    return `<div class="v-banner"><div class="v-banner-title">本場只開放受邀評審投票</div>
+      評審請使用邀請信裡的專屬連結；其他人可以先瀏覽候選。</div>`;
   }
   if (ws === 'notopen') {
     // status 還不是 live 時不能報 startAt——draft 場次的時間往往是隨手填的，
@@ -767,12 +867,24 @@ function renderCandidates(b, ws) {
   }
 
   return (showSearch ? `<input class="v-search" data-search-for="${esc(b.id)}" placeholder="搜尋候選名稱…" autocomplete="off">` : '')
-    + (canVote ? '' : `<div class="v-count">共 ${b.options.length} 個候選${b.votesPerUser > 1 ? `，每人可投 ${b.votesPerUser} 票` : ''}</div>`)
+    + (canVote ? '' : `<div class="v-count">共 ${b.options.length} 個候選${votesRuleText(b)}</div>`)
     + grid
     + (canVote ? `<div class="v-submitbar">
-        <div class="v-count" data-counter="${esc(b.id)}">已選 <b>${picked.size}</b> / ${b.votesPerUser}</div>
-        <button class="v-submit" data-submit="${esc(b.id)}" ${picked.size ? '' : 'disabled'}>送出</button>
+        <div class="v-count" data-counter="${esc(b.id)}">${counterHTML(b, picked.size)}</div>
+        <button class="v-submit" data-submit="${esc(b.id)}" ${picked.size >= b.minPicks ? '' : 'disabled'}>送出</button>
       </div>` : '');
+}
+
+// 「每人可投幾票」的說明（2026-12-08 加 minPicks）：minPicks＝votesPerUser 時講「要選滿」
+function votesRuleText(b) {
+  if (b.minPicks > 1 && b.minPicks >= b.votesPerUser) return `，每人要選滿 ${b.votesPerUser} 個`;
+  if (b.minPicks > 1) return `，每人可投 ${b.votesPerUser} 票（至少 ${b.minPicks} 票）`;
+  return b.votesPerUser > 1 ? `，每人可投 ${b.votesPerUser} 票` : '';
+}
+function counterHTML(b, n) {
+  const need = b.minPicks > 1 && n < b.minPicks
+    ? `<span class="v-warn">　還要選 ${b.minPicks - n} 個</span>` : '';
+  return `已選 <b>${n}</b> / ${b.votesPerUser}${need}`;
 }
 
 function renderResults(b) {
@@ -882,9 +994,9 @@ function togglePick(boxId, optId, cardEl) {
   }
   cardEl.classList.toggle('picked', set.has(optId));
   const counter = document.querySelector(`[data-counter="${CSS.escape(boxId)}"]`);
-  if (counter) counter.innerHTML = `已選 <b>${set.size}</b> / ${b.votesPerUser}`;
+  if (counter) counter.innerHTML = counterHTML(b, set.size);
   const btn = document.querySelector(`[data-submit="${CSS.escape(boxId)}"]`);
-  if (btn) btn.disabled = set.size === 0;
+  if (btn) btn.disabled = set.size < b.minPicks;
 }
 
 // 送出前一定要攔一次：rules 把 update / delete 完全封死，投出即定終身
@@ -892,7 +1004,9 @@ function openConfirm(boxId) {
   const b = _boxes.find(x => x.id === boxId);
   const set = _picks[boxId];
   if (!set || !set.size) return;
+  if (set.size < b.minPicks) { toast(`還要再選 ${b.minPicks - set.size} 個才能送出`); return; }
   _pendingSubmitBoxId = boxId;
+  document.getElementById('confirmJudgeNote').style.display = JUDGE_MODE ? '' : 'none';
   document.getElementById('confirmSub').textContent =
     _boxes.length > 1 ? `${b.name || b.id}．共 ${set.size} 票` : `共 ${set.size} 票`;
   document.getElementById('confirmList').innerHTML = [...set]
@@ -961,7 +1075,9 @@ async function reloadUserState() {
 }
 
 // ── 啟動 ────────────────────────────────────────────────────────────────────
-auth.onAuthStateChanged(async user => {
+// 評審模式自己走一條路（startJudge）；一般模式照舊跟著 Google 登入狀態跑
+if (JUDGE_MODE) startJudge();
+else auth.onAuthStateChanged(async user => {
   _user = user || null;
   const loginBtn = document.getElementById('loginBtn');
   const avatar = document.getElementById('userAvatar');

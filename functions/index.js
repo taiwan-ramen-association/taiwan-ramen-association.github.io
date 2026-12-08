@@ -6,8 +6,10 @@ const { initializeApp }     = require('firebase-admin/app');
 const { getFirestore, FieldValue, FieldPath, Timestamp } = require('firebase-admin/firestore');
 const { getMessaging }      = require('firebase-admin/messaging');
 const { getStorage, getDownloadURL } = require('firebase-admin/storage');
+const { getAuth }           = require('firebase-admin/auth');
 const { runRazuru }         = require('./razuru');
 const { runQuestCheckin }   = require('./quest');
+const { runJudgeLogin }     = require('./judge');
 
 initializeApp();
 
@@ -38,6 +40,15 @@ exports.questCheckin = onCall(
     if (!req.auth) throw new HttpsError('unauthenticated', '請先登入');
     return runQuestCheckin({ db: getFirestore(), FieldValue, uid: req.auth.uid, data: req.data, now: new Date(), log: logger });
   }
+);
+
+// 評審場次登入（2026-12-08）：評審點邀請信的專屬連結後由 vote.html 呼叫；查名冊、發登入憑證（帶 judgeVote 標記）。
+// 評審這時還沒登入，所以不檢查 req.auth（憑證只發給名冊裡、沒停用、還沒截止的代碼）。
+// 放 asia-east1（跟 Firestore 同區）。發憑證要「服務帳戶權杖建立者」權限，見 ramen-finder-notes/deployment.md。
+// 細節見 judge.js、ramen-finder-notes/voting-system.md「評審場次」。
+exports.judgeLogin = onCall(
+  { region: 'asia-east1', timeoutSeconds: 15, memory: '256MiB', maxInstances: 5 },
+  async req => runJudgeLogin({ db: getFirestore(), auth: getAuth(), data: req.data, now: new Date(), log: logger })
 );
 
 exports.notifyOnIssueReport = onDocumentCreated(
