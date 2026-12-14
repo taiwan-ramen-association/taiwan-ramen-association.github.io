@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'ramen-static-v4';
+const STATIC_CACHE = 'ramen-static-v5';
 const DATA_CACHE   = 'ramen-data-v1';
 
 const STATIC_ASSETS = [
