@@ -103,11 +103,31 @@ main { max-width: 720px; margin: 0 auto; padding: 18px 16px 60px; }
 .v-boxpanel { display: none; position: relative; }
 .v-boxpanel.active { display: block; }
 
+.v-searchrow { display: flex; gap: 8px; margin-bottom: 12px; }
 .v-search {
-  width: 100%; padding: 10px 14px; margin-bottom: 12px;
+  flex: 1; min-width: 0; padding: 10px 14px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--white);
   color: var(--ink); font-size: 14px; font-family: inherit;
 }
+.v-photobtn {
+  flex: none; padding: 0 14px; border: none; border-radius: 10px; background: var(--red); color: #fff;
+  font-size: 14px; font-weight: 700; font-family: inherit; white-space: nowrap; cursor: pointer;
+}
+.v-photobtn:disabled { opacity: 0.6; cursor: wait; }
+.v-photonote { margin: -4px 0 12px; font-size: 13px; line-height: 1.6; color: var(--stone); }
+.v-photonote b { color: var(--red); }
+.v-photores {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 12px;
+  border: 1px solid var(--red); border-radius: 10px; background: var(--red-light);
+  font-size: 13px; line-height: 1.6; color: var(--ink);
+}
+.v-photores[hidden] { display: none; }
+.v-photores span { flex: 1; }
+.v-photores button {
+  flex: none; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--white); color: var(--ink); font-size: 12px; font-family: inherit; cursor: pointer;
+}
+.v-dist { font-size: 12px; font-weight: 700; color: var(--red); line-height: 1.35; margin-top: 2px; }
 .v-count { font-size: 13px; color: var(--stone); margin-bottom: 10px; }
 .v-count b { color: var(--red); font-size: 15px; }
 
@@ -1061,7 +1081,7 @@ function renderCandidates(b, ws) {
       </div>`;
   }
 
-  return (showSearch ? `<input class="v-search" data-search-for="${esc(b.id)}" placeholder="搜尋候選名稱…" autocomplete="off">` : '')
+  return (showSearch ? renderSearch(b) : '')
     + (canVote ? '' : `<div class="v-count">共 ${b.options.length} 個候選${votesRuleText(b)}</div>`)
     + renderLinkHint(b, canVote)
     + grid
@@ -1070,6 +1090,17 @@ function renderCandidates(b, ws) {
         <div class="v-count" data-counter="${esc(b.id)}">${counterHTML(b, picked.size)}</div>
         <button class="v-submit" data-submit="${esc(b.id)}" ${picked.size >= b.minPicks ? '' : 'disabled'}>送出</button>
       </div>` : '');
+}
+
+// 搜尋列；候選是店家的場次多一顆「用照片找店」
+function renderSearch(b) {
+  const id = esc(b.id), photo = PHOTO_ON && b.options.some(o => SHOP_ID.test(o.id));
+  return `<div class="v-searchrow">
+      <input class="v-search" data-search-for="${id}" placeholder="搜尋候選名稱…" autocomplete="off">
+      ${photo ? `<button type="button" class="v-photobtn" data-photo-btn="${id}">📷 用照片找店</button>
+      <input type="file" accept="image/*" data-photo-file="${id}" hidden>` : ''}
+    </div>` + (photo ? `<div class="v-photonote">忘記店名？選一張當時拍的照片，列出附近的店。GPS 只在您的裝置上用來找店，<b>照片不會上傳</b>。</div>
+    <div class="v-photores" data-photo-res="${id}" role="status" hidden><span></span><button type="button">顯示全部</button></div>` : '');
 }
 
 // 「每人可投幾票」的說明（2026-12-08 加 minPicks）：minPicks＝votesPerUser 時講「要選滿」
@@ -1149,16 +1180,21 @@ function bindApp() {
   app.querySelectorAll('.v-search').forEach(inp => {
     inp.addEventListener('input', () => {
       const q = inp.value.trim().toLowerCase();
-      const bid = inp.dataset.searchFor;
-      const grid = app.querySelector(`[data-grid="${CSS.escape(bid)}"]`);
-      let shown = 0;
-      grid.querySelectorAll('.v-card').forEach(c => {
-        const hit = !q || c.dataset.search.includes(q);
-        c.style.display = hit ? '' : 'none';
-        if (hit) shown++;
-      });
-      app.querySelector(`[data-empty="${CSS.escape(bid)}"]`).style.display = shown ? 'none' : '';
+      clearPhoto(inp.dataset.searchFor);
+      showCards(inp.dataset.searchFor, c => !q || c.dataset.search.includes(q));
     });
+  });
+
+  app.querySelectorAll('.v-photobtn').forEach(btn => {
+    const b = _boxes.find(x => x.id === btn.dataset.photoBtn);
+    const file = app.querySelector(`[data-photo-file="${CSS.escape(b.id)}"]`);
+    btn.addEventListener('click', () => pickPhoto(b, file));
+    file.addEventListener('change', async () => {
+      if (!file.files[0]) return;
+      await findByPhoto(b, file.files[0]);
+      file.value = '';   // 再選同一張也要有反應
+    });
+    photoEl('res', b.id).querySelector('button').addEventListener('click', () => { clearPhoto(b.id); showCards(b.id, () => true); });
   });
 
   app.querySelectorAll('[data-submit]').forEach(btn =>
@@ -1183,6 +1219,126 @@ function bindApp() {
       });
     });
   }
+}
+
+function showCards(bid, hit) {
+  let shown = 0;
+  document.querySelectorAll(`[data-grid="${CSS.escape(bid)}"] .v-card`).forEach(c => {
+    const on = hit(c);
+    c.style.display = on ? '' : 'none';
+    if (on) shown++;
+  });
+  document.querySelector(`[data-empty="${CSS.escape(bid)}"]`).style.display = shown ? 'none' : '';
+}
+
+// ── 用照片找店（2026-12-14）────────────────────────────────────────────────
+// 忘記店名時選一張當時拍的照片，讀 GPS 列出最近的候選。照片只在瀏覽器裡讀，沒有任何上傳。
+// 讀 GPS 的 exifr 和店家座標（data.json）按了按鈕才載，不拖慢開頁。
+// 候選代號要是店家編號（A00306）才對得上座標；候選是人或品項的場次沒有這顆按鈕。
+const SHOP_ID = /^[A-Z]\d{5}$/;
+// Android 從相簿選照片，系統會先拿掉拍攝地點；從「檔案」選可能保得住，但還沒用真的手機測過 → 先不顯示按鈕。
+// 要在 Android 上測：網址加 &photo=1
+const PHOTO_ON = !/Android/i.test(navigator.userAgent) || new URLSearchParams(location.search).has('photo');
+const PHOTO_MAX = 5;         // 最多列幾家
+const PHOTO_RANGE = 1000;    // 只列幾公尺內的（室內 GPS 會差 20～100 公尺，所以抓寬）
+const PHOTO_NO_GPS = /iPhone|iPad/.test(navigator.userAgent)
+  ? '這張照片沒有拍攝地點。iPhone 選照片時，要在左下角的選項打開「位置」；截圖、從 LINE 或 IG 存下來的照片本來就沒有，請直接搜尋店名。'
+  : '這張照片沒有拍攝地點（截圖、從 LINE 或 IG 存下來的照片都沒有）。請換一張，或直接搜尋店名。';
+const photoEl = (k, bid) => document.querySelector(`[data-photo-${k}="${CSS.escape(bid)}"]`);
+
+let _shopPos = null;
+function loadPhotoTools() {
+  return _shopPos || (_shopPos = Promise.all([
+    fetch('data/data.json').then(r => { if (!r.ok) throw new Error('data.json ' + r.status); return r.json(); }),
+    window.exifr || new Promise((ok, no) => {
+      const s = document.createElement('script');
+      s.src = 'js/vendor/exifr.full.umd.js'; s.onload = ok; s.onerror = no;
+      document.head.appendChild(s);
+    }),
+  ]).then(([shops]) => new Map(shops.map(s => [s.ID, [parseFloat(s.lat), parseFloat(s.lng)]])))
+    .catch(e => { _shopPos = null; throw e; }));   // 下次按再試
+}
+
+// Android 改開系統的「檔案」來選（Chrome 才有，其他瀏覽器照一般選檔），見上面 PHOTO_ON
+async function pickPhoto(b, input) {
+  loadPhotoTools().catch(() => {});
+  if (/Android/i.test(navigator.userAgent) && window.showOpenFilePicker) {
+    try {
+      const [h] = await window.showOpenFilePicker({ types: [{ description: '照片', accept: { 'image/*': ['.jpg', '.jpeg', '.heic', '.png', '.webp'] } }] });
+      return findByPhoto(b, await h.getFile());
+    } catch (e) {
+      if (e.name === 'AbortError') return;   // 按了取消
+    }
+  }
+  input.click();
+}
+
+function metersBetween(aLat, aLng, bLat, bLng) {
+  const toR = Math.PI / 180;
+  const s = Math.sin((bLat - aLat) * toR / 2) ** 2
+    + Math.cos(aLat * toR) * Math.cos(bLat * toR) * Math.sin((bLng - aLng) * toR / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(s));
+}
+
+// 離拍攝地點最近的候選：PHOTO_RANGE 內、由近到遠、最多 PHOTO_MAX 家
+function nearShops(options, pos, lat, lng) {
+  return options.filter(o => pos.has(o.id))
+    .map(o => ({ id: o.id, d: metersBetween(lat, lng, ...pos.get(o.id)) }))
+    .filter(x => x.d <= PHOTO_RANGE)   // 座標壞掉會算出 NaN，比較不成立，也在這裡濾掉
+    .sort((x, z) => x.d - z.d)
+    .slice(0, PHOTO_MAX);
+}
+
+async function findByPhoto(b, file) {
+  const btn = photoEl('btn', b.id);
+  btn.disabled = true;
+  photoMsg(b.id, '讀取中…');
+  try {
+    let pos, gps = null;
+    try { pos = await loadPhotoTools(); }
+    catch (e) { return photoMsg(b.id, '店家位置載入失敗，請確認網路後再選一次。'); }
+    try { gps = await exifr.gps(file); } catch (e) { /* 不是照片、格式讀不懂：當成沒有位置 */ }
+    if (!gps || !isFinite(gps.latitude) || !isFinite(gps.longitude) || !(gps.latitude || gps.longitude)) {
+      return photoMsg(b.id, PHOTO_NO_GPS);
+    }
+    const near = nearShops(b.options, pos, gps.latitude, gps.longitude);
+    if (!near.length) return photoMsg(b.id, '拍攝地點 1 公里內沒有候選店家。請換一張，或直接搜尋店名。');
+    photoMsg(b.id, `離拍攝地點最近的 ${near.length} 家，點一下就選。`, true);
+    const grid = document.querySelector(`[data-grid="${CSS.escape(b.id)}"]`);
+    const cards = near.map(x => {
+      const c = grid.querySelector(`[data-opt="${CSS.escape(x.id)}"]`);
+      c.querySelector('.v-text').insertAdjacentHTML('beforeend', `<div class="v-dist">約 ${Math.max(1, Math.round(x.d / 10)) * 10} 公尺</div>`);
+      return c;
+    });
+    grid.prepend(...cards);   // 近的排前面；clearPhoto() 排回原本的順序
+    showCards(b.id, c => cards.includes(c));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// 換成照片的訊息列：先收掉上一次的結果和搜尋字
+function photoMsg(bid, msg, filtered = false) {
+  clearPhoto(bid);
+  document.querySelector(`[data-search-for="${CSS.escape(bid)}"]`).value = '';
+  showCards(bid, () => true);
+  const el = photoEl('res', bid);
+  el.querySelector('span').textContent = msg;
+  el.querySelector('button').hidden = !filtered;   // 清單沒有被篩選就不用「顯示全部」
+  el.hidden = false;
+}
+
+function clearPhoto(bid) {
+  const el = photoEl('res', bid);
+  if (!el || el.hidden) return;
+  el.hidden = true;
+  const grid = document.querySelector(`[data-grid="${CSS.escape(bid)}"]`);
+  const dist = grid.querySelectorAll('.v-dist');
+  if (!dist.length) return;
+  dist.forEach(x => x.remove());
+  const order = _boxes.find(x => x.id === bid).options.map(o => o.id);
+  const byId = new Map([...grid.children].map(c => [c.dataset.opt, c]));
+  grid.append(...order.map(id => byId.get(id)));
 }
 
 function togglePick(boxId, optId, cardEl) {
