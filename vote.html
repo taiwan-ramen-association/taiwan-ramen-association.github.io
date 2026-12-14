@@ -203,15 +203,6 @@ main { max-width: 720px; margin: 0 auto; padding: 18px 16px 60px; }
 .v-grid.v-list .v-link { position: static; width: auto; padding: 0 2px; }
 .v-grid.v-list .v-link-dot { width: auto; padding: 0 10px; border-radius: 999px; box-shadow: none; }
 .v-grid.v-list .v-link-txt { display: inline; font-size: 12px; font-weight: 600; }
-.v-linkhint {
-  margin-bottom: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px;
-  background: var(--white); font-size: 13px; line-height: 1.7; color: var(--ink);
-}
-.v-linkhint-dot {
-  display: inline-flex; vertical-align: -6px; width: 22px; height: 22px; box-sizing: border-box;
-  border-radius: 50%; border: 1px solid var(--line); align-items: center; justify-content: center;
-}
-.v-linkhint-dot svg { width: 13px; height: 13px; }
 
 /* 送出列（合格且未投時才出現）*/
 .v-submitbar {
@@ -593,16 +584,6 @@ function renderLink(o) {
   if (!lk) return '';
   return `<span class="v-linkbox"><a class="v-link" href="${esc(lk.href)}" target="_blank" rel="noopener noreferrer"
       aria-label="看 ${esc(o.label || o.id)} 的 ${esc(lk.name)}（另開分頁）"><span class="v-link-dot">${LINK_ICON[lk.kind]}<span class="v-link-txt">${esc(lk.name)}</span></span></a></span>`;
-}
-// 票匭裡有任何連結才出現；圖示只有一種就用那種，混著就用一般連結圖示
-function renderLinkHint(b, canVote) {
-  const kinds = [...new Set(b.options.map(o => (linkInfo(o.link) || {}).kind).filter(Boolean))];
-  if (!kinds.length) return '';
-  const names = kinds.map(k => (LINK_KINDS.find(x => x.kind === k) || LINK_WEB).name).join('／');
-  const dot = `<span class="v-linkhint-dot">${LINK_ICON[kinds.length === 1 ? kinds[0] : 'web']}</span>`;
-  return `<div class="v-linkhint">${canVote
-    ? `點頭像＝選人；點 ${dot} 先看候選的 ${esc(names)}（另開分頁，已選的不會不見）`
-    : `點 ${dot} 可以先看候選的 ${esc(names)}（另開分頁）`}</div>`;
 }
 
 // ── 暫存已選（2026-12-09）──────────────────────────────────────────────────
@@ -1124,7 +1105,6 @@ function renderCandidates(b, ws) {
 
   return (showSearch ? renderSearch(b) : '')
     + (canVote ? '' : `<div class="v-count">共 ${b.options.length} 個候選${votesRuleText(b)}</div>`)
-    + renderLinkHint(b, canVote)
     + grid
     + (canVote ? `<div class="v-submitbar">
         ${b.votesPerUser > 1 ? `<div class="v-prog" data-prog="${esc(b.id)}">${progHTML(b, picked.size)}</div>` : ''}
