@@ -229,6 +229,17 @@ main { max-width: 720px; margin: 0 auto; padding: 18px 16px 60px; }
   font-size: 15px; font-weight: 700; cursor: pointer; font-family: inherit; flex-shrink: 0;
 }
 .v-submit:disabled { background: var(--line); color: var(--muted); cursor: not-allowed; }
+/* 看已選（2026-12-14）：底部的「看已選」和清單裡的「取消」同一種按鈕 */
+.v-mine {
+  flex: none; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--white);
+  color: var(--ink); font-size: 13px; font-weight: 600; font-family: inherit; cursor: pointer;
+}
+.v-minelist { list-style: none; }
+.v-minelist li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.v-minelist li:last-child { border-bottom: none; }
+.v-minelist div { flex: 1; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.v-minelist small { display: block; font-size: 12px; font-weight: 400; color: var(--stone); }
+.v-minelist li.off div { opacity: 0.45; text-decoration: line-through; }
 
 /* 已投遮罩（比照挑戰 ended 遮罩）*/
 .v-voted-wrap { position: relative; }
@@ -442,6 +453,36 @@ const VLoad = (() => {
     <div class="fmod-footer">
       <button class="fmod-google-btn" id="confirmSubmitBtn">確認送出</button>
       <button class="fmod-cancel" id="confirmCancelBtn">再想想</button>
+    </div>
+  </div>
+</div>
+
+<!-- 看已選：列出這個票匭選了哪些 -->
+<div class="fullscreen-modal" id="mineModal">
+  <div class="fmod-card">
+    <div class="fmod-header">
+      <p class="fmod-title" id="mineTitle"></p>
+    </div>
+    <div class="fmod-scroll">
+      <ul class="v-minelist" id="mineList"></ul>
+    </div>
+    <div class="fmod-footer">
+      <button class="fmod-google-btn" id="mineCloseBtn">繼續選</button>
+      <button class="fmod-cancel" id="mineClearBtn">全部取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 全部取消前再確認一次 -->
+<div class="fullscreen-modal" id="clearModal">
+  <div class="fmod-card">
+    <div class="fmod-header">
+      <p class="fmod-title" id="clearTitle"></p>
+      <p class="fmod-subtitle">已選的會全部清空，要重新選。</p>
+    </div>
+    <div class="fmod-footer">
+      <button class="fmod-google-btn" id="clearOkBtn">全部取消</button>
+      <button class="fmod-cancel" id="clearNoBtn">返回</button>
     </div>
   </div>
 </div>
@@ -1088,6 +1129,7 @@ function renderCandidates(b, ws) {
     + (canVote ? `<div class="v-submitbar">
         ${b.votesPerUser > 1 ? `<div class="v-prog" data-prog="${esc(b.id)}">${progHTML(b, picked.size)}</div>` : ''}
         <div class="v-count" data-counter="${esc(b.id)}">${counterHTML(b, picked.size)}</div>
+        <button type="button" class="v-mine" data-mine="${esc(b.id)}"${picked.size ? '' : ' hidden'}>看已選</button>
         <button class="v-submit" data-submit="${esc(b.id)}" ${picked.size >= b.minPicks ? '' : 'disabled'}>送出</button>
       </div>` : '');
 }
@@ -1199,6 +1241,8 @@ function bindApp() {
 
   app.querySelectorAll('[data-submit]').forEach(btn =>
     btn.addEventListener('click', () => openConfirm(btn.dataset.submit)));
+  app.querySelectorAll('[data-mine]').forEach(btn =>
+    btn.addEventListener('click', () => openMine(btn.dataset.mine)));
 
   const vt = document.getElementById('vViewToggle');
   if (vt) {
@@ -1359,8 +1403,62 @@ function togglePick(boxId, optId, cardEl) {
   document.querySelectorAll(`[data-prog="${CSS.escape(boxId)}"] i`).forEach((el, i) => el.classList.toggle('on', i < set.size));
   const btn = document.querySelector(`[data-submit="${CSS.escape(boxId)}"]`);
   if (btn) btn.disabled = set.size < b.minPicks;
+  const mine = document.querySelector(`[data-mine="${CSS.escape(boxId)}"]`);
+  if (mine) mine.hidden = !set.size;
   saveDraft();
 }
+
+// ── 看已選（2026-12-14）────────────────────────────────────────────────────
+// 候選多的場次（評審 700 選 10）選過的散在整頁，想換一家要先找回那張卡片。
+// 這裡列出這個票匭選了哪些，可以拿掉一家，或全部取消（再確認一次）。
+// 都走 togglePick：計數、進度條、送出鈕、暫存一起更新。
+let _mineBoxId = null;
+function openMine(boxId) {
+  _mineBoxId = boxId;
+  const b = _boxes.find(x => x.id === boxId);
+  document.getElementById('mineList').innerHTML = [..._picks[boxId]]
+    .map(id => b.options.find(o => o.id === id) || { id })
+    .map(o => `<li><div>${esc(o.label || o.id)}${o.subLabel ? `<small>${esc(o.subLabel)}</small>` : ''}</div>
+      <button type="button" class="v-mine" data-drop="${esc(o.id)}">取消</button></li>`)
+    .join('');
+  paintMine();
+  document.getElementById('mineModal').classList.add('open');
+}
+function paintMine() {
+  const n = _picks[_mineBoxId].size;
+  document.getElementById('mineTitle').textContent = `已選 ${n} / ${_boxes.find(x => x.id === _mineBoxId).votesPerUser}`;
+  document.getElementById('mineClearBtn').hidden = !n;
+}
+function toggleMine(id) {
+  togglePick(_mineBoxId, id,
+    document.querySelector(`[data-grid="${CSS.escape(_mineBoxId)}"] [data-opt="${CSS.escape(id)}"]`));
+}
+// 拿掉的那一列留著變淡、可以選回來：馬上收掉的話，下一列會補到同一個位置，連點兩下會多拿掉一家
+document.getElementById('mineList').addEventListener('click', e => {
+  const btn = e.target.closest('[data-drop]');
+  if (!btn) return;
+  toggleMine(btn.dataset.drop);
+  const on = _picks[_mineBoxId].has(btn.dataset.drop);
+  btn.textContent = on ? '取消' : '選回來';
+  btn.closest('li').classList.toggle('off', !on);
+  paintMine();
+});
+document.getElementById('mineCloseBtn').addEventListener('click', () => {
+  document.getElementById('mineModal').classList.remove('open');
+});
+document.getElementById('mineClearBtn').addEventListener('click', () => {
+  document.getElementById('clearTitle').textContent = `取消全部 ${_picks[_mineBoxId].size} 個？`;
+  document.getElementById('clearModal').classList.add('open');
+});
+document.getElementById('clearNoBtn').addEventListener('click', () => {
+  document.getElementById('clearModal').classList.remove('open');
+});
+document.getElementById('clearOkBtn').addEventListener('click', () => {
+  [..._picks[_mineBoxId]].forEach(toggleMine);
+  document.getElementById('clearModal').classList.remove('open');
+  document.getElementById('mineModal').classList.remove('open');
+  toast('已全部取消');
+});
 
 // 送出前一定要攔一次：rules 把 update / delete 完全封死，投出即定終身
 function openConfirm(boxId) {
