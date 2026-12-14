@@ -207,6 +207,7 @@ main { max-width: 720px; margin: 0 auto; padding: 18px 16px 60px; }
 /* 送出列（合格且未投時才出現）*/
 .v-submitbar {
   position: sticky; bottom: 0; margin: 16px -16px -60px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  z-index: 10;   /* 蓋住捲到下面的 IG／FB 圓鈕（2）和已投票遮罩（4），不蓋頂端列（100） */
   background: var(--white); border-top: 1px solid var(--line);
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
 }
