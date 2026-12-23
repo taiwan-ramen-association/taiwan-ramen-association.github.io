@@ -117,6 +117,27 @@
       border-radius: 6px; background: var(--white); color: var(--accent-text); font-size: 12px; font-weight: 700; }
     .tile.is-wait { background: var(--band); }
 
+    /* 2026 年度拉麵評鑑（活動結束後拿掉） */
+    .award-sec { padding-bottom: 0; }
+    .award { display: grid; grid-template-columns: 128px minmax(0, 1fr); border-radius: var(--radius); overflow: hidden; background: #F398A1; color: #181717; }
+    .award img { width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+    .award-text { padding: 18px 16px 18px; }
+    .award h2 { font-size: 25px; font-weight: 900; line-height: 1.25; }
+    .award-lead { margin-top: 6px; font-size: 14px; font-weight: 500; line-height: 1.6; word-break: keep-all; }
+    .award-sub { display: none; }
+    .award-go { display: inline-flex; align-items: center; height: 38px; margin-top: 12px; padding: 0 14px; border-radius: var(--radius-sm); background: #181717; color: #fff; font-size: 14px; font-weight: 700; }
+    @media (hover: hover) { .award:hover .award-go { background: #000; } }
+    @media (min-width: 760px) {
+      .award { grid-template-columns: 320px minmax(0, 1fr); }
+      .award img { aspect-ratio: 540 / 557; }
+      .award-text { align-self: center; padding: 32px 48px; }
+      .award h2 { font-size: 46px; }
+      .award h2 br { display: none; }
+      .award-lead { margin-top: 12px; font-size: 19px; }
+      .award-sub { display: block; margin-top: 4px; font-size: 16px; line-height: 1.8; }
+      .award-go { height: 46px; margin-top: 22px; padding: 0 22px; font-size: 16px; }
+    }
+
     /* ② 最新動態 */
     .follow-row { display: flex; flex-wrap: wrap; gap: 10px; }
 
@@ -234,6 +255,19 @@
     </div>
     <!-- 電腦版右側：後台「首頁精選」（meta/homeFeatured）。沒設精選就收成單欄 -->
     <div class="hero-aside" id="heroAside"><div class="tile is-wait" aria-hidden="true"></div></div>
+  </section>
+
+  <!-- 2026 年度拉麵評鑑（活動結束後，這段和上面 .award 的樣式一起拿掉） -->
+  <section class="sec award-sec" id="award" data-ev="home_award_click">
+    <a class="award" href="/2026award/">
+      <img src="/2026award/img/cover.webp" alt="" width="540" height="557">
+      <div class="award-text">
+        <h2>2026 年度<br>拉麵評鑑</h2>
+        <p class="award-lead">50個評審單位，從不同視角認識台灣拉麵。</p>
+        <p class="award-sub">評審陣容正式公開，了解本屆評審組成與年度評鑑資訊。</p>
+        <span class="award-go">查看完整名單</span>
+      </div>
+    </a>
   </section>
 
   <!-- ② 最新動態：IG 自動同步接好之前，先只放追蹤按鈕 -->

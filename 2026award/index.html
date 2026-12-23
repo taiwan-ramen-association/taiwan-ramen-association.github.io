@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-D5PB53XF7P"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-D5PB53XF7P');
+  </script>
+  <!-- 這頁由 ramen-finder-notes/award-2026/web/build_web.py 產生：名單改 v3/評審.txt、版面和文字改 web/page.html，不要直接改這個檔 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2026年度拉麵評鑑 | 台灣拉麵協會</title>
+  <meta name="description" content="50個評審單位，從不同視角認識台灣拉麵。評審陣容正式公開，了解本屆評審組成與年度評鑑資訊。">
+  <link rel="canonical" href="https://www.taiwanramen.org/2026award/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="台灣拉麵協會">
+  <meta property="og:url" content="https://www.taiwanramen.org/2026award/">
+  <meta property="og:title" content="2026年度拉麵評鑑｜評審名單公布">
+  <meta property="og:description" content="50個評審單位，從不同視角認識台灣拉麵。">
+  <meta property="og:image" content="https://www.taiwanramen.org/2026award/img/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/site.css">
+  <style>
+    /* 配色跟 IG 圖同一套：黑、紙、淡粉，加四類的代表色 */
+    :root { --a-ink: #181717; --a-paper: #F6F5F1; --a-blush: #F5DEDD; --a-mut: #BEB9B1; --pink: #F398A1; --sky: #ADCBFF; --sun: #FFD101; --mint: #86FFDC; --pad: 20px; }
+    .award { color: var(--a-ink); }
+    .award section { position: relative; padding: 56px var(--pad); }
+    .award h1, .award h2, .award h3 { font-weight: 900; }
+    .award h2 { font-size: min(22.2vw, 88px); line-height: 1.08; margin-left: -.03em; white-space: nowrap; }
+    .top-text > p, .lead, .ans, .rules dd, .cat header p { word-break: keep-all; overflow-wrap: anywhere; }
+    .ink { background: var(--a-ink); color: var(--a-paper); }
+    .ink :focus-visible { outline-color: var(--a-paper); }
+    .blush { background: var(--a-blush); }
+
+    /* 主視覺：照片＋大字，下面（電腦版在右邊）是標題和三個階段 */
+    .award .top { padding: 0; background: var(--pink); }
+    .art { position: relative; aspect-ratio: 1080 / 1114; overflow: hidden; background: #8d7552; }
+    .art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% -.93vw; }
+    .art svg { position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1080 / 1114; }
+    .top-text { padding: 26px var(--pad) 32px; }
+    .award h1 { font-size: min(10.4vw, 46px); line-height: 1.2; margin-left: -.02em; }
+    .award h1 span { white-space: nowrap; }
+    .top-text > p { margin-top: 8px; font-size: 16px; font-weight: 500; line-height: 1.7; }
+    .stages { list-style: none; margin-top: 22px; border-top: 5px solid var(--a-ink); border-bottom: 5px solid var(--a-ink); }
+    .stages li + li { border-top: 2px solid var(--a-ink); }
+    .stages a, .stages span { display: flex; justify-content: space-between; align-items: center; min-height: 54px; font-size: 20px; font-weight: 900; }
+    .stages small { font-size: 14px; font-weight: 500; }
+    .stages a small { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+    .stages svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* 評審：類別標題＋大人數，頭像在左、名字在右 */
+    .lead { margin-top: 14px; font-size: 16px; font-weight: 500; line-height: 1.8; }
+    .jump { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 14px; font-size: 15px; font-weight: 700; }
+    .jump a { display: inline-flex; align-items: baseline; gap: 6px; padding: 9px 0; color: var(--c); }
+    .cat { margin-top: 52px; scroll-margin-top: calc(var(--header-h) + 16px); }
+    .cat header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding-bottom: 14px; border-bottom: 5px solid var(--a-paper); }
+    .cat h3 { font-size: 28px; line-height: 1.2; }
+    .cat h3 span { white-space: nowrap; }
+    .cat header p { margin-top: 6px; font-size: 14px; font-weight: 500; line-height: 1.5; color: var(--a-mut); }
+    .cat header strong { flex: none; font-size: 88px; font-weight: 900; line-height: .76; letter-spacing: -.04em; color: var(--c); transform: scaleX(1.08); transform-origin: 100% 100%; }
+    .people { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 10px; margin-top: 24px; }
+    .people li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .face { flex: none; width: 52px; height: 52px; border-radius: 50%; overflow: hidden; background: #33302E; }
+    .face img { width: 100%; height: 100%; object-fit: cover; }
+    .who { min-width: 0; line-height: 1.35; }
+    .who i { font-style: normal; white-space: nowrap; }
+    .who b { display: block; font-size: 16px; font-weight: 700; word-break: keep-all; overflow-wrap: anywhere; }
+    .who small { display: block; margin-top: 2px; font-size: 12px; color: var(--a-mut); }
+
+    /* 為何評：拉麵種類字牆，每一行撐滿寬度 */
+    .ans { margin-top: 18px; font-size: 21px; font-weight: 900; line-height: 1.5; }
+    .wall { container-type: inline-size; display: grid; gap: 5px; margin-top: 18px; }
+    .wall div { display: flex; gap: 5px; font-size: calc(var(--f) * .9vw); font-size: calc(var(--f) * 1cqw); }
+    .wall span { padding: 0 .14em .1em; border-radius: .16em; line-height: .98; white-space: nowrap; }
+    .end { margin-top: 18px; font-size: 17px; font-weight: 700; line-height: 1.7; }
+
+    /* 怎麼評：左邊大數字、右邊說明 */
+    .how h2, .how dt { color: var(--pink); }
+    .how .lead, .how dd { color: var(--a-blush); }
+    .rules { margin-top: 26px; border-top: 5px solid var(--a-blush); }
+    .rules > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; min-height: 92px; padding: 12px 0; border-bottom: 1.5px solid var(--a-blush); }
+    .rules > div:last-child { align-items: start; border-top: 3.5px solid var(--a-blush); border-bottom: 0; padding-top: 18px; }
+    .rules dt { font-size: 66px; font-weight: 900; line-height: .9; letter-spacing: -.045em; }
+    .rules > div:last-child dt { font-size: 20px; line-height: 1.5; letter-spacing: 0; color: var(--a-blush); }
+    .rules b { display: block; font-size: 19px; font-weight: 900; line-height: 1.4; }
+    .rules dd { font-size: 14px; font-weight: 500; line-height: 1.75; }
+
+    /* 接下來 */
+    .award .next { background: var(--sun); padding-bottom: 0; overflow: hidden; }
+    .next p { font-size: min(9.4vw, 40px); font-weight: 900; line-height: 1.3; }
+    .next a { display: inline-flex; align-items: center; height: 46px; margin-top: 18px; padding: 0 20px; border-radius: 8px; background: var(--a-ink); color: #fff; font-size: 15px; font-weight: 700; }
+    .next svg { display: block; width: calc(100% + var(--pad) * 2); margin: 26px calc(var(--pad) * -1) 0; }
+
+    @media (hover: hover) {
+      .stages a:hover small, .jump a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+      .next a:hover { background: #000; }
+    }
+
+    @media (min-width: 760px) {
+      :root { --pad: max(40px, calc((100% - 1120px) / 2)); }
+      .award section { padding-top: 88px; padding-bottom: 96px; }
+      .award h2 { font-size: min(13vw, 148px); }
+      /* --h 照片高、--g 大字寬。照片往上移到桃子的上緣對齊大字的下緣，但不能移到露出底色 */
+      .award .top { --h: min(clamp(480px, 62vw, 720px), max(520px, calc(100vh - var(--header-h) - 60px))); --g: min(calc(var(--h) * .941), 50vw); display: grid; grid-template-columns: 1fr 1fr; padding: 0; }
+      .art { aspect-ratio: auto; height: 100%; min-height: var(--h); }
+      .art img { position: absolute; inset: 0; object-position: 50% clamp(calc(var(--h) - max(61.73vw, var(--h))), calc(var(--g) * .648 - max(32.7vw, var(--h) * .53)), 0px); }
+      .art svg { width: var(--g); }
+      .top-text { display: flex; flex-direction: column; justify-content: center; padding: 32px max(40px, calc((100vw - 1120px) / 2)) 32px 48px; }
+      .award h1 { font-size: clamp(52px, 5.6vw, 84px); line-height: 1.14; }
+      .award h1 span { display: block; }
+      .top-text > p { margin-top: 14px; font-size: 17px; }
+      .stages { margin-top: 26px; }
+      .stages a, .stages span { min-height: 54px; font-size: 22px; }
+      .stages small { font-size: 16px; }
+      .lead { font-size: 19px; }
+      .jump { font-size: 17px; gap: 4px 32px; }
+      .cat { margin-top: 84px; }
+      .cat header { padding-bottom: 20px; border-bottom-width: 7px; }
+      .cat h3 { font-size: 48px; } .cat h3 span { display: inline; }
+      .cat header p { font-size: 17px; margin-top: 10px; }
+      .cat header strong { font-size: 156px; }
+      .people { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px 24px; margin-top: 36px; }
+      .people li { gap: 14px; } .face { width: 72px; height: 72px; }
+      .who b { font-size: 18px; } .who small { font-size: 14px; margin-top: 4px; }
+      .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 64px; align-items: start; }
+      .two h2 { font-size: min(11vw, 118px); }
+      .ans { font-size: 26px; } .wall { margin-top: 0; gap: 8px; } .wall div { gap: 8px; }
+      .end { font-size: 19px; }
+      .rules { margin-top: 0; }
+      .rules > div { grid-template-columns: 168px minmax(0, 1fr); min-height: 118px; }
+      .rules dt { font-size: 100px; } .rules b { font-size: 26px; } .rules dd { font-size: 16px; } .rules > div:last-child dt { font-size: 24px; }
+      .award .next { display: grid; grid-template-columns: 1fr 1fr; align-items: end; padding-top: 72px; padding-bottom: 0; }
+      .next-text { align-self: center; padding-bottom: 72px; }
+      .next p { font-size: clamp(36px, 4vw, 54px); }
+      .next svg { width: 100%; margin: 0; overflow: visible; }
+    }
+    @media (min-width: 1100px) {
+      .top-text > p { font-size: 19px; } .stages { margin-top: 32px; } .stages a, .stages span { min-height: 62px; font-size: 24px; }
+      .people { grid-template-columns: repeat(4, minmax(0, 1fr)); } .people li { gap: 16px; } .face { width: 84px; height: 84px; } .who b { font-size: 19px; }
+    }
+    @media (min-width: 1200px) { .people.five { grid-template-columns: repeat(5, minmax(0, 1fr)); column-gap: 12px; } .people.five li { gap: 14px; } .five b { font-size: 18px; } }
+    @media (max-width: 380px) { .face { width: 46px; height: 46px; } .who b { font-size: 15px; } }
+  </style>
+  <script src="/assets/js/site-header.js" defer></script>
+  <script src="/assets/js/icon-motion.js" defer></script>
+</head>
+<body>
+<!-- 頁首：這裡是靜態備援（logo＋電腦版找拉麵）。完整選單由 assets/js/site-header.js 換上，要改選單請改那支檔案 -->
+<header class="site-header" data-site-header>
+  <a href="/" class="logo" aria-label="台灣拉麵協會 首頁"><img src="/assets/img/logo-h.svg" alt="台灣拉麵協會 Taiwan Ramen Association" width="153" height="32"></a>
+  <div class="header-right"><a href="/finder.html" class="btn btn-primary btn-sm">找拉麵</a></div>
+</header>
+
+<main class="award">
+  <section class="top">
+    <div class="art">
+      <img src="/2026award/img/peach-1620.webp" srcset="/2026award/img/peach-900.webp 900w, /2026award/img/peach-1620.webp 1620w" sizes="(min-width: 760px) 50vw, 100vw" alt="" fetchpriority="high">
+      <svg viewBox="0 0 1080 1114" aria-hidden="true"><path transform="translate(-84 630.6) scale(.8584 .74)" d="M823 -650 960 -623Q948 -581 935 -539Q922 -497 910 -460Q898 -422 886 -393L775 -420Q785 -452 794 -492Q804 -532 812 -574Q819 -615 823 -650ZM445 -617 560 -641Q570 -606 578 -566Q587 -525 592 -487Q598 -449 600 -418L478 -391Q478 -422 473 -461Q468 -500 461 -541Q454 -582 445 -617ZM443 -809H957V-674H443ZM411 -374H974V-237H411ZM618 -761H761V94H618ZM72 -548H373V-440H72ZM72 -410H374V-302H72ZM33 -691H415V-578H33ZM134 -269H376V42H134V-73H262V-155H134ZM74 -269H186V82H74ZM131 -807 233 -860Q252 -828 271 -790Q290 -752 300 -723L193 -661Q184 -690 166 -732Q148 -773 131 -807Z"/><path transform="translate(752 630.6) scale(.8584 .74)" d="M141 -270 115 -608 109 -767H288L282 -608L256 -270ZM198 14Q152 14 122 -18Q93 -51 93 -97Q93 -144 122 -176Q152 -207 198 -207Q245 -207 274 -176Q304 -144 304 -97Q304 -51 274 -18Q245 14 198 14Z"/></svg>
+    </div>
+    <div class="top-text">
+      <h1><span>2026 年度</span><span>拉麵評鑑</span></h1>
+      <p>50個評審單位，從不同視角認識台灣拉麵。</p>
+      <!-- 還沒公布的先看得到標題、不能點；公布後換成連結 -->
+      <ul class="stages">
+        <li><a href="#judges">評審名單<small>看名單<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></small></a></li>
+        <li><span>得票榜單<small>即將公布</small></span></li>
+        <li><span>評審一選<small>即將公布</small></span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="ink" id="judges">
+    <h2>評審陣容</h2>
+    <p class="lead">身分不同，在意的地方也不同，推薦的店才會更多元。</p>
+    <nav class="jump" aria-label="評審分類"><a href="#pink" style="--c:var(--pink)">拉麵愛好者與部落客 24</a><a href="#sky" style="--c:var(--sky)">公眾人物與網紅 5</a><a href="#sun" style="--c:var(--sun)">拉麵店主 10</a><a href="#mint" style="--c:var(--mint)">協會代表 11</a></nav>
+    <div class="cat" id="pink" style="--c:var(--pink)">
+      <header><div><h3><span>拉麵愛好者</span><wbr><span>與部落客</span><wbr></h3><p>長年記錄拉麵</p></div><strong>24</strong></header>
+      <ul class="people">
+        <li><span class="face"><img src="/2026award/face/34934efa0ef3.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>拉麵毛<wbr>Mao</b></span></li>
+        <li><span class="face"><img src="/2026award/face/175a703bc07c.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>椪柑</b></span></li>
+        <li><span class="face"><img src="/2026award/face/d0bc0ce5b036.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>拉麵浪人</b></span></li>
+        <li><span class="face"><img src="/2026award/face/1261792dc0be.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>侯董</b></span></li>
+        <li><span class="face"><img src="/2026award/face/93e2ead63956.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>Stan<wbr>王</b></span></li>
+        <li><span class="face"><img src="/2026award/face/5a949cda9768.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>moairamen</b></span></li>
+        <li><span class="face"><img src="/2026award/face/80ba33632d95.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>Kyrios Yao<wbr>咖啡師</b></span></li>
+        <li><span class="face"><img src="/2026award/face/05dc15763079.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>Masa</b></span></li>
+        <li><span class="face"><img src="/2026award/face/72cb5e79ec97.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>streetmaster<wbr>9527</b><small>拉麵從業人員</small></span></li>
+        <li><span class="face"><img src="/2026award/face/63e409208e35.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>92<wbr>の<wbr>拉麵記錄</b></span></li>
+        <li><span class="face"><img src="/2026award/face/879b95d4b1f6.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>拉麵浪人<wbr>Simon</b></span></li>
+        <li><span class="face"><img src="/2026award/face/999aa8f9dca6.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>拉麵吃漢</b></span></li>
+        <li><span class="face"><img src="/2026award/face/fa412ac79660.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>籃球</b></span></li>
+        <li><span class="face"><img src="/2026award/face/b91e0f8c251c.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>食べ먹자<wbr>Ramen⁠｜<wbr><i>我是RaYu</i></b></span></li>
+        <li><span class="face"><img src="/2026award/face/21c2d61355f6.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>蜜汁拉麵</b></span></li>
+        <li><span class="face"><img src="/2026award/face/f368f7e69889.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>拉麵.etc 謠指部</b></span></li>
+        <li><span class="face"><img src="/2026award/face/6989eecbeb47.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>全麵啟動</b></span></li>
+        <li><span class="face"><img src="/2026award/face/3ff123bcfc6d.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>沈某</b><small>拉麵從業人員</small></span></li>
+        <li><span class="face"><img src="/2026award/face/0398e8ec1007.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>白鷺鷥</b></span></li>
+        <li><span class="face"><img src="/2026award/face/f1236fe94deb.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>宏拉麵紀錄</b><small>拉麵從業人員</small></span></li>
+        <li><span class="face"><img src="/2026award/face/2fe0ba572ef2.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>愛吃飯的<wbr>Jamie</b></span></li>
+        <li><span class="face"><img src="/2026award/face/6dd378666247.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>白菜</b></span></li>
+        <li><span class="face"><img src="/2026award/face/d9a9a17e7fa0.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>阿嘎</b><small>拉麵從業人員</small></span></li>
+        <li><span class="face"></span><span class="who"><b>hopefire</b></span></li>
+      </ul>
+    </div>
+    <div class="cat" id="sky" style="--c:var(--sky)">
+      <header><div><h3><span>公眾人物</span><wbr><span>與網紅</span><wbr></h3><p>更貼近一般客人的角度</p></div><strong>5</strong></header>
+      <ul class="people five">
+        <li><span class="face"><img src="/2026award/face/665222ecfe5d.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>吳念庭</b></span></li>
+        <li><span class="face"><img src="/2026award/face/3bae96c56a2e.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>鐵牛&amp;婷婷</b></span></li>
+        <li><span class="face"><img src="/2026award/face/5ab1460f364a.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>AD Cafe</b></span></li>
+        <li><span class="face"><img src="/2026award/face/a9e4a9b4f31e.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>拉麵獵人·鄭</b></span></li>
+        <li><span class="face"></span><span class="who"><b>中指通</b></span></li>
+      </ul>
+    </div>
+    <div class="cat" id="sun" style="--c:var(--sun)">
+      <header><div><h3><span>拉麵店主</span><wbr></h3><p>最清楚一碗麵背後的功夫</p></div><strong>10</strong></header>
+      <ul class="people">
+        <li><span class="face"><img src="/2026award/face/d9f93f96fbae.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>伊禾白湯</b><small>阿正</small></span></li>
+        <li><span class="face"><img src="/2026award/face/46cd8531cbf5.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>柳町家拉麵</b></span></li>
+        <li><span class="face"><img src="/2026award/face/e9674c03e7f9.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>懸日拉麵</b><small>阿日</small></span></li>
+        <li><span class="face"><img src="/2026award/face/65777380fbcc.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>炙燃麵所</b></span></li>
+        <li><span class="face"><img src="/2026award/face/748f7d6bd477.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>三冬麵舖</b><small>李央任</small></span></li>
+        <li><span class="face"><img src="/2026award/face/e5da3aa521c6.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>狸匠</b><small>Blue</small></span></li>
+        <li><span class="face"><img src="/2026award/face/aee8f706b3e4.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>洛屋／<wbr>洛瓔</b><small>小蘇</small></span></li>
+        <li><span class="face"><img src="/2026award/face/9f56c867976b.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>麵屋青鳥／<wbr>麵屋青鈴</b><small>俊青</small></span></li>
+        <li><span class="face"><img src="/2026award/face/6cea8d179062.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>麵屋竈</b></span></li>
+        <li><span class="face"><img src="/2026award/face/dfe57d31e920.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>鹿鳴商店</b><small>阿司</small></span></li>
+      </ul>
+    </div>
+    <div class="cat" id="mint" style="--c:var(--mint)">
+      <header><div><h3><span>協會代表</span><wbr></h3><p>協會自己的成員</p></div><strong>11</strong></header>
+      <ul class="people">
+        <li><span class="face"><img src="/2026award/face/885f9263cbea.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>橘</b><small>理事長</small></span></li>
+        <li><span class="face"><img src="/2026award/face/0ddf962ca79a.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>齊</b><small>秘書長</small></span></li>
+        <li><span class="face"><img src="/2026award/face/1d8611eea815.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>手札</b><small>常務理事</small></span></li>
+        <li><span class="face"><img src="/2026award/face/3a423d56e4de.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>誠</b><small>理事</small></span></li>
+        <li><span class="face"><img src="/2026award/face/af8a2d17b8d6.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>岑儒</b><small>理事</small></span></li>
+        <li><span class="face"><img src="/2026award/face/30aae93726f5.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>國恩</b><small>理事</small></span></li>
+        <li><span class="face"><img src="/2026award/face/81464e480740.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>阿樂</b><small>常務監事</small></span></li>
+        <li><span class="face"><img src="/2026award/face/390ad5f8d9c5.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>R<wbr>慶</b><small>會員</small></span></li>
+        <li><span class="face"><img src="/2026award/face/067b8399adbd.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>聖壹</b><small>會員</small></span></li>
+        <li><span class="face"><img src="/2026award/face/751ef7bfaba1.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>葳</b><small>會員</small></span></li>
+        <li><span class="face"><img src="/2026award/face/278235c8a57d.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>俞衡</b><small>會員・拉麵從業人員</small></span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="blush two" id="why">
+    <div>
+      <h2>為何評？</h2>
+      <p class="ans">我們想做一份年度拉麵指標，給大家參考。</p>
+      <p class="end">多認識不同的店，找到自己喜歡的味道，<br>讓拉麵文化在台灣這塊土地上茁壯。</p>
+    </div>
+    <div>
+      <p class="lead wall-lead">拉麵很自由，不只豚骨和雞白湯。台灣還吃得到：</p>
+      <div class="wall"><div style="--f:17.725"><span style="font-weight:300;background:#E8C64A;color:var(--a-ink)">雞清湯</span><span style="font-weight:700;background:#651410;color:#fff">醬油</span></div><div style="--f:10.488"><span style="font-weight:400;background:#78AFD9;color:var(--a-ink)">魚介</span><span style="font-weight:800;background:#757575;color:#fff">煮干</span><span style="font-weight:300;background:#E6DC72;color:var(--a-ink)">鹽味</span><span style="font-weight:900;background:#C78331;color:var(--a-ink)">味噌</span></div><div style="--f:17.725"><span style="font-weight:500;background:#C8B5CC;color:var(--a-ink)">沾麵</span><span style="font-weight:900;background:#557EB0;color:#fff">二郎系</span></div><div style="--f:10.488"><span style="font-weight:600;background:#C6455B;color:#fff">蝦湯</span><span style="font-weight:300;background:#E7D27C;color:var(--a-ink)">鴨湯</span><span style="font-weight:500;background:#CA765F;color:var(--a-ink)">牛湯</span><span style="font-weight:900;background:#F5BA4B;color:var(--a-ink)">家系</span></div><div style="--f:9.452"><span style="font-weight:300;background:#69E8C0;color:var(--a-ink)">冷麵</span><span style="font-weight:800;background:#EE3524;color:#fff">擔擔麵</span><span style="font-weight:600;background:#6A50BA;color:#fff">拌麵</span><span style="font-weight:400;background:#619437;color:#fff">蔬食</span></div></div>
+    </div>
+  </section>
+
+  <section class="ink how two" id="how">
+    <div>
+      <h2>怎麼評？</h2>
+      <p class="lead">台灣拉麵協會第一次舉辦年度評鑑。邀請不同身分的評審，從各自的視角，選出今年最想推薦的拉麵店。</p>
+    </div>
+    <dl class="rules">
+      <div><dt>50</dt><dd><b>組評審</b>愛好者、部落客、公眾人物、網紅、店主、協會代表</dd></div>
+      <div><dt>10</dt><dd><b>間店，每組都要選滿</b>只能選2026年親自吃過的店</dd></div>
+      <div><dt>1</dt><dd><b>票，同一間店只能投一次</b>分店分開計算，同品牌不設上限</dd></div>
+      <div><dt>0</dt><dd><b>間店報名</b>店家不用報名，全部由評審選出</dd></div>
+      <div><dt>怎麼公布</dt><dd>有得票的店全部列出，只有1票也列<br>得票數＝有幾組評審選了它<br>每組評審的完整10票不公開</dd></div>
+    </dl>
+  </section>
+
+  <section class="next">
+    <div class="next-text">
+      <p>接下來，<br>公布得票榜單</p>
+      <a href="https://www.instagram.com/twramen.assoc/" target="_blank" rel="noopener">追蹤協會 IG</a>
+    </div>
+    <svg viewBox="0 0 1080 470" aria-hidden="true"><path transform="translate(-54 636) scale(.8584 .74)" d="M389 -771H943V-657H389ZM389 -371H943V-253H389ZM462 -645 589 -667Q599 -642 608 -612Q616 -581 619 -559L485 -533Q484 -555 477 -587Q470 -619 462 -645ZM738 -666 881 -647Q867 -611 855 -580Q843 -549 833 -526L711 -546Q717 -564 722 -585Q727 -606 732 -627Q736 -648 738 -666ZM370 -579H963V-396H826V-468H501V-394H370ZM554 -201H825V-85H554ZM780 -201H920Q920 -201 920 -184Q919 -166 917 -154Q914 -95 908 -54Q903 -13 895 12Q887 38 875 52Q859 70 840 78Q820 85 797 88Q778 91 746 92Q715 93 679 92Q678 63 668 30Q658 -4 644 -28Q670 -25 692 -24Q714 -24 726 -24Q737 -24 744 -26Q750 -27 757 -33Q763 -39 767 -56Q771 -73 774 -104Q778 -136 780 -185ZM518 -331H656Q652 -256 642 -191Q632 -126 607 -72Q582 -18 536 25Q489 68 412 99Q402 74 378 42Q355 9 333 -10Q395 -34 431 -66Q467 -97 485 -136Q503 -176 509 -224Q515 -273 518 -331ZM584 -844 718 -861Q729 -830 737 -792Q745 -755 746 -728L604 -708Q603 -734 598 -772Q592 -811 584 -844ZM589 -435 726 -456Q735 -433 742 -406Q750 -378 751 -358L607 -335Q606 -355 601 -383Q596 -411 589 -435ZM32 -672H352V-538H32ZM143 -855H263V95H143ZM142 -569 211 -538Q202 -475 188 -410Q174 -344 156 -282Q139 -219 118 -165Q97 -111 73 -72Q67 -93 56 -120Q46 -147 34 -174Q22 -201 11 -221Q34 -251 54 -292Q74 -334 91 -381Q108 -428 121 -476Q134 -525 142 -569ZM259 -516Q267 -506 283 -480Q299 -455 317 -424Q335 -394 350 -368Q365 -342 371 -331L294 -235Q287 -259 275 -290Q263 -321 250 -354Q237 -387 224 -416Q211 -445 201 -466Z"/><path transform="translate(790 636) scale(.8584 .74)" d="M141 -270 115 -608 109 -767H288L282 -608L256 -270ZM198 14Q152 14 122 -18Q93 -51 93 -97Q93 -144 122 -176Q152 -207 198 -207Q245 -207 274 -176Q304 -144 304 -97Q304 -51 274 -18Q245 14 198 14Z"/></svg>
+  </section>
+</main>
+
+<!-- 頁尾：由 assets/js/site-header.js 產生 -->
+<div data-site-footer></div>
+</body>
+</html>
