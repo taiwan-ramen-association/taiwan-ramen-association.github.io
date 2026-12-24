@@ -1,7 +1,7 @@
 {
   "functions": [
     {
-      "source": "functions",
+      "source": "ramen-finder-notes/functions",
       "codebase": "default",
       "ignore": [
         "node_modules",
@@ -12,7 +12,7 @@
   ],
   "firestore": {
     "rules": "ramen-finder-notes/firestore.rules",
-    "indexes": "firestore.indexes.json"
+    "indexes": "ramen-finder-notes/firestore.indexes.json"
   },
   "storage": {
     "rules": "ramen-finder-notes/storage.rules"
