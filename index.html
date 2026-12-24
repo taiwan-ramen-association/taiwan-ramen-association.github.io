@@ -119,8 +119,8 @@
 
     /* 2026 年度拉麵評鑑（活動結束後拿掉） */
     .award-sec { padding-bottom: 0; }
-    .award { display: grid; grid-template-columns: 128px minmax(0, 1fr); border-radius: var(--radius); overflow: hidden; background: #F398A1; color: #181717; }
-    .award img { width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+    .award { display: grid; grid-template-columns: 142px minmax(0, 1fr); border-radius: var(--radius); overflow: hidden; background: #FFD101; color: #181717; }
+    .award img { width: 100%; height: 100%; object-fit: contain; object-position: 0 100%; }
     .award-text { padding: 18px 16px 18px; }
     .award h2 { font-size: 25px; font-weight: 900; line-height: 1.25; }
     .award-lead { margin-top: 6px; font-size: 14px; font-weight: 500; line-height: 1.6; word-break: keep-all; }
@@ -260,12 +260,12 @@
   <!-- 2026 年度拉麵評鑑（活動結束後，這段和上面 .award 的樣式一起拿掉） -->
   <section class="sec award-sec" id="award" data-ev="home_award_click">
     <a class="award" href="/2026award/">
-      <img src="/2026award/img/cover.webp" alt="" width="540" height="557">
+      <img src="/2026award/img/cover-rank.webp" alt="" width="540" height="557">
       <div class="award-text">
         <h2>2026 年度<br>拉麵評鑑</h2>
-        <p class="award-lead">50個評審單位，從不同視角認識台灣拉麵。</p>
-        <p class="award-sub">評審陣容正式公開，了解本屆評審組成與年度評鑑資訊。</p>
-        <span class="award-go">查看完整名單</span>
+        <p class="award-lead">得票榜單公布，一共146間店。</p>
+        <p class="award-sub">50組評審，每組選出10間今年最想推薦的店。</p>
+        <span class="award-go">看得票榜單</span>
       </div>
     </a>
   </section>
