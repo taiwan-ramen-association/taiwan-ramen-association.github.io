@@ -5,6 +5,7 @@ on:
     - cron: '0 */12 * * *'   # 每12小時自動同步一次
     - cron: '0 2 1 * *'     # 每月1日 02:00 更新行政區劃清單
   push:
+    branches: [main]            # 別的分支的 data.json 不可以寫進總表
     paths:
       - 'data/data.json'          # 當 data.json 被手動推上來時，反向更新 Google Sheets
   workflow_dispatch:
@@ -17,7 +18,15 @@ on:
         options:
           - json_to_sheets
           - sheets_to_json
-  
+      max_changed:
+        description: '總表一次改超過這麼多家就停下（確定沒錯才改大）'
+        default: '300'
+
+# 一次只跑一個，免得兩個工作同時寫總表
+concurrency:
+  group: sheet-sync
+  cancel-in-progress: false
+
 jobs:
 
   # ── JOB 1：Google Sheets → data.json ──────────────────────────────────────
@@ -30,199 +39,17 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: main              # 排隊等候時 main 可能又有新的 commit，一律拿最新的
 
       - name: Install dependencies
-        run: pip install gspread google-auth requests
+        run: pip install gspread==6.2.1 google-auth requests
 
-      - name: Fetch sheet and save data.json
+      - name: 總表 → data.json（資料不對就停在這裡，什麼都不寫）
         env:
           SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
-        run: |
-          python3 << 'EOF'
-          import json, os, re, gspread
-          from google.oauth2.service_account import Credentials
-
-          key = json.loads(os.environ['SERVICE_ACCOUNT_KEY'])
-          creds = Credentials.from_service_account_info(key, scopes=[
-              'https://www.googleapis.com/auth/spreadsheets.readonly'
-          ])
-          gc = gspread.authorize(creds)
-
-          SPREADSHEET_ID = '1kS00wVDgdg11ejcC85Y4_utJ4jaywgUpb-KrhFIp8Mo'
-          sh = gc.open_by_key(SPREADSHEET_ID)
-          ws = sh.worksheet('總表csv')
-
-          # numericise_ignore=['all']：一律不做數字轉換，全部維持字串。
-          # 沒有這個參數時 gspread 會把 lat/lng、吧台數、桌位數等自動轉成 float/int，
-          # 與本機 tools/setup_data.py 產出的字串格式衝突，導致 data.json 每次同步
-          # 都有約 2290 行純型別翻轉的雜訊，把真正的資料變更淹沒。
-          rows = ws.get_all_records(default_blank='', numericise_ignore=['all'])
-          rows = [r for r in rows if str(r.get('店名','')).strip()]
-
-          # 各種日期格式 → YYYY-MM-DD
-          from datetime import datetime
-          def fix_date(val):
-              if not isinstance(val, str):
-                  return val
-              v = val.strip()
-              if not v:
-                  return val
-              # 已是標準格式
-              if re.match(r'^\d{4}-\d{2}-\d{2}$', v):
-                  return v
-              # Date(yyyy,m,d)（gspread 舊格式）
-              m = re.match(r'Date\((\d+),(\d+),(\d+)\)', v)
-              if m:
-                  y, mo, d = int(m.group(1)), int(m.group(2))+1, int(m.group(3))
-                  return f'{y}-{mo:02d}-{d:02d}'
-              # JS Date.toString()：Mon Oct 28 2024 08:00:00 GMT+0800 (...)
-              m = re.match(r'\w{3} (\w{3} \d{1,2} \d{4})', v)
-              if m:
-                  try:
-                      dt = datetime.strptime(m.group(1), '%b %d %Y')
-                      return f'{dt.year}-{dt.month:02d}-{dt.day:02d}'
-                  except ValueError:
-                      pass
-              # YYYY年M月D日
-              m = re.match(r'(\d{4})年(\d{1,2})月(\d{1,2})日', v)
-              if m:
-                  return f'{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}'
-              # YYYY/M/D
-              m = re.match(r'(\d{4})/(\d{1,2})/(\d{1,2})$', v)
-              if m:
-                  return f'{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}'
-              return val
-
-          # 月精度開幕日（只知年月、不知日）→ 正規化為 YYYY-MM 並推導開幕月份。
-          # 只套用在「開幕日」；歇業日維持只認完整日期（自動歇業判定需要日）。
-          MONTH_ONLY_PATTERNS = (
-              r'^(\d{4})-(\d{1,2})$',      # 2014-07 / 2014-7
-              r'^(\d{4})/(\d{1,2})$',      # 2014/07 / 2014/7
-              r'^(\d{4})\.(\d{1,2})$',     # 2014.7
-              r'^(\d{4})年(\d{1,2})月$',   # 2014年7月
-          )
-
-          def parse_month_only(value):
-              """回傳 ('YYYY-MM', month) 或 None（無法辨識／月份不在 1-12）"""
-              if not value or not isinstance(value, str):
-                  return None
-              v = value.strip()
-              for pat in MONTH_ONLY_PATTERNS:
-                  m = re.match(pat, v)
-                  if m:
-                      mo = int(m.group(2))
-                      return (f'{m.group(1)}-{mo:02d}', mo) if 1 <= mo <= 12 else None
-              return None
-
-          import datetime as _dt
-          today_str = _dt.date.today().isoformat()
-
-          for row in rows:
-              for k in ('開幕日', '歇業日'):
-                  if k in row:
-                      row[k] = fix_date(row[k])
-              d = str(row.get('開幕日', '')).strip()
-              if re.match(r'^\d{4}-\d{2}-\d{2}$', d):
-                  row['開幕月份'] = int(d.split('-')[1])
-              else:
-                  parsed = parse_month_only(d)
-                  if parsed:
-                      row['開幕日'], row['開幕月份'] = parsed
-              # 歇業日已過 → 自動設為已歇業
-              closing = str(row.get('歇業日', '')).strip()
-              if re.match(r'^\d{4}-\d{2}-\d{2}$', closing) and row.get('營業狀態') == '營業中':
-                  if today_str > closing:
-                      row['營業狀態'] = '已歇業'
-
-          # 自動從地址解析縣市與鄉鎮市區（比對內政部官方清單）
-          try:
-              with open('data/districts.json', 'r', encoding='utf-8') as f:
-                  _districts = json.load(f)
-          except FileNotFoundError:
-              _districts = {}
-
-          def strip_postal(addr):
-              return re.sub(r'^\d{3,6}', '', str(addr)).strip()
-
-          def parse_city_district(addr):
-              if not addr or not _districts:
-                  return '', ''
-              addr_n = strip_postal(addr).replace('台', '臺')
-              for county, towns in _districts.items():
-                  if addr_n.startswith(county):
-                      rest = addr_n[len(county):]
-                      for town in towns:
-                          if rest.startswith(town):
-                              return county, town
-              return '', ''
-
-          for row in rows:
-              if str(row.get('地址', '')).strip():
-                  row['地址'] = strip_postal(row['地址'])
-              if not str(row.get('縣市','')).strip() or not str(row.get('鄉鎮市區','')).strip():
-                  city, dist = parse_city_district(str(row.get('地址','')))
-                  if not str(row.get('縣市','')).strip():
-                      row['縣市'] = city
-                  if not str(row.get('鄉鎮市區','')).strip():
-                      row['鄉鎮市區'] = dist
-
-          # ── 分配 / 補齊 ID ──────────────────────────────────────────────
-          import re as _re
-
-          CITY_CODE = {
-              '臺北市': 'A', '台北市': 'A', '新北市': 'B', '桃園市': 'C',
-              '臺中市': 'D', '台中市': 'D', '臺南市': 'E', '台南市': 'E',
-              '高雄市': 'F', '基隆市': 'G', '新竹市': 'H', '新竹縣': 'I',
-              '苗栗縣': 'J', '彰化縣': 'K', '南投縣': 'L', '雲林縣': 'M',
-              '嘉義市': 'N', '嘉義縣': 'O', '屏東縣': 'P', '宜蘭縣': 'Q',
-              '花蓮縣': 'R', '臺東縣': 'S', '台東縣': 'S',
-              '澎湖縣': 'T', '金門縣': 'U', '連江縣': 'V',
-          }
-          ID_RE = _re.compile(r'^[A-Z]\d{5}$')
-
-          def _get_city(row):
-              city = str(row.get('縣市', '')).strip().replace('台', '臺')
-              if not city:
-                  addr = _re.sub(r'^\d{3,6}', '', str(row.get('地址', ''))).strip()
-                  city = addr[:3].replace('台', '臺')
-              return city
-
-          # 讀取歷史計數器（防止因資料列被誤刪導致 ID 重用）
-          _counters_path = 'data/id_counters.json'
-          try:
-              with open(_counters_path, 'r', encoding='utf-8') as _f:
-                  city_max = json.load(_f)
-          except FileNotFoundError:
-              city_max = {}
-
-          # 再與現有資料的 ID 取最大值
-          for row in rows:
-              eid = str(row.get('ID', '')).strip()
-              if ID_RE.match(eid):
-                  city_max[eid[0]] = max(city_max.get(eid[0], 0), int(eid[1:]))
-
-          new_ids = 0
-          for row in rows:
-              if ID_RE.match(str(row.get('ID', '')).strip()):
-                  continue
-              letter = CITY_CODE.get(_get_city(row), 'Z')
-              n = city_max.get(letter, 0) + 1
-              city_max[letter] = n
-              row['ID'] = f'{letter}{n:05d}'
-              new_ids += 1
-
-          # 寫回計數器（只增不減）
-          with open(_counters_path, 'w', encoding='utf-8') as _f:
-              json.dump(dict(sorted(city_max.items())), _f, ensure_ascii=False, indent=2)
-
-          # ID 移至第一欄
-          rows = [{'ID': r.get('ID', ''), **{k: v for k, v in r.items() if k != 'ID'}} for r in rows]
-
-          with open('data/data.json', 'w', encoding='utf-8') as f:
-              json.dump(rows, f, ensure_ascii=False, indent=2)
-
-          print(f'Done: {len(rows)} rows saved to data.json (new IDs assigned: {new_ids})')
-          EOF
+          MAX_CHANGED: ${{ github.event.inputs.max_changed }}
+        run: python3 .github/sync_sheets.py pull
 
       - name: Geocode missing lat/lng
         run: |
@@ -232,7 +59,8 @@ jobs:
           with open('data/data.json', 'r', encoding='utf-8') as f:
               rows = json.load(f)
 
-          to_geocode = [r for r in rows if not r.get('lat') or not r.get('lng')]
+          # 沒有地址也沒有 Map 連結的先不查：只用店名查，可能查到同名的別家
+          to_geocode = [r for r in rows if (not r.get('lat') or not r.get('lng')) and (r.get('地址') or r.get('Map'))]
           if not to_geocode:
               print('No new geocoding needed')
               exit(0)
@@ -312,40 +140,10 @@ jobs:
 
           git push
 
-      - name: Write cleaned data back to Google Sheets
+      - name: data.json → 總表
         env:
           SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
-        run: |
-          python3 << 'EOF'
-          import json, os, gspread
-          from google.oauth2.service_account import Credentials
-
-          key = json.loads(os.environ['SERVICE_ACCOUNT_KEY'])
-          creds = Credentials.from_service_account_info(key, scopes=[
-              'https://www.googleapis.com/auth/spreadsheets'
-          ])
-          gc = gspread.authorize(creds)
-
-          SPREADSHEET_ID = '1kS00wVDgdg11ejcC85Y4_utJ4jaywgUpb-KrhFIp8Mo'
-          sh = gc.open_by_key(SPREADSHEET_ID)
-          ws = sh.worksheet('總表csv')
-
-          with open('data/data.json', 'r', encoding='utf-8') as f:
-              rows = json.load(f)
-
-          if not rows:
-              print('data.json is empty, skipping')
-              exit(0)
-
-          HEADERS = list(rows[0].keys())
-          values = [HEADERS]
-          for row in rows:
-              values.append([str(row.get(h, '')) for h in HEADERS])
-
-          ws.clear()
-          ws.update('A1', values, value_input_option='RAW')
-          print(f'Done: {len(rows)} rows written back to Google Sheets')
-          EOF
+        run: python3 .github/sync_sheets.py push
 
       - name: Backup data.json to backups branch
         run: |
@@ -389,52 +187,20 @@ jobs:
       (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip-sheets]')) ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.direction == 'json_to_sheets')
     permissions:
-      contents: read
+      contents: write           # 要記下「總表同步到哪個 commit」（refs/sheet/synced）
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: main              # 排隊等候時 main 可能又有新的 commit，一律拿最新的
 
       - name: Install gspread
-        run: pip install gspread google-auth
+        run: pip install gspread==6.2.1 google-auth
 
-      - name: Push data.json back to Google Sheets
+      - name: data.json → 總表（草稿和還沒同步的修改會留著）
         env:
           SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
-        run: |
-          python3 << 'EOF'
-          import json, os, gspread
-          from google.oauth2.service_account import Credentials
-
-          key = json.loads(os.environ['SERVICE_ACCOUNT_KEY'])
-          creds = Credentials.from_service_account_info(key, scopes=[
-              'https://www.googleapis.com/auth/spreadsheets'
-          ])
-          gc = gspread.authorize(creds)
-
-          SPREADSHEET_ID = '1kS00wVDgdg11ejcC85Y4_utJ4jaywgUpb-KrhFIp8Mo'
-          sh = gc.open_by_key(SPREADSHEET_ID)
-          ws = sh.worksheet('總表csv')
-
-          with open('data/data.json', 'r', encoding='utf-8') as f:
-              rows = json.load(f)
-
-          if not rows:
-              print('data.json is empty, skipping')
-              exit(0)
-
-
-          # 動態從 data.json 第一筆取得所有欄位，保持原始順序
-          HEADERS = list(rows[0].keys())
-
-          values = [HEADERS]
-          for row in rows:
-              values.append([str(row.get(h, '')) for h in HEADERS])
-
-          ws.clear()
-          ws.update('A1', values, value_input_option='RAW')
-
-          print(f'Done: {len(rows)} rows written back to Google Sheets')
-          EOF
+        run: python3 .github/sync_sheets.py push
 
   # ── JOB 3：每月更新行政區劃清單 ───────────────────────────────────────────────
   update_districts:
