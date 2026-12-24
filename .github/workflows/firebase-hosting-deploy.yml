@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # 不把權杖留在 .git/config
 
       - uses: actions/setup-node@v4
         with:

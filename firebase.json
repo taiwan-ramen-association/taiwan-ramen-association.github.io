@@ -19,9 +19,11 @@
   },
   "hosting": {
     "public": ".",
+    "predeploy": "node .github/hosting-guard.js",
     "ignore": [
       "firebase.json",
       "**/.*",
+      "**/.*/**",
       "**/node_modules/**",
       "ramen-finder-notes/**",
       "functions/**"
