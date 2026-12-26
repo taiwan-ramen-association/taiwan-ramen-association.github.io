@@ -10,10 +10,10 @@
     gtag('js', new Date());
     gtag('config', 'G-D5PB53XF7P');
   </script>
-  <!-- 這頁由 ramen-finder-notes/award-2026/web/build_web.py 產生：評審改 v3/評審.txt、榜單讀 result.txt、版面和文字改 web/page.html，不要直接改這個檔 -->
+  <!-- 這頁由 ramen-finder-notes/award-2026/web/build_web.py 產生：評審改 v3/評審.txt、榜單讀 result.txt、一推讀 v3/評審一推/、版面和文字改 web/page.html，不要直接改這個檔 -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>2026年度拉麵評鑑 | 台灣拉麵協會</title>
-  <meta name="description" content="台灣拉麵協會2026年度拉麵評鑑得票榜單：50組評審，每組選出10間今年最想推薦的店，一共146間。">
+  <meta name="description" content="台灣拉麵協會2026年度拉麵評鑑，得票榜單和評審一推。50組評審，每組選出10間今年最想推薦的店，一共146間。">
   <link rel="canonical" href="https://www.taiwanramen.org/2026award/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="台灣拉麵協會">
@@ -97,6 +97,27 @@
     .votes dd { display: flex; flex-wrap: wrap; gap: 0 18px; }
     .votes a { padding: 5px 0; font-size: 16px; font-weight: 700; line-height: 1.5; text-decoration: underline; text-decoration-color: #cbc6bd; text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
 
+    /* 評審一推：IG 發過的圖左右接成一條，手機用滑的、電腦按箭頭；圖下面是店名，點了開店家頁 */
+    .award .picks { --w: min(94vw, max(340px, (100vh - var(--header-h) - 110px) * .8)); padding-left: 0; padding-right: 0; background: var(--mint); }
+    .picks .head { padding: 0 var(--pad); }
+    .reel { position: relative; margin-top: 26px; }
+    .strip { list-style: none; display: flex; padding: 0 3vw; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+    .strip::-webkit-scrollbar { display: none; }
+    .strip:focus-visible { outline-offset: -4px; }
+    .strip li { flex: none; width: var(--w); scroll-snap-align: center; scroll-snap-stop: always; }
+    .strip li + li { margin-left: -1px; } /* 疊 1px：寬度有小數時，接縫才不會透出底色 */
+    .strip img { width: 100%; height: auto; }
+    .strip a, .strip p { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; margin-left: calc(var(--pad) - 3vw); font-size: 16px; font-weight: 700; }
+    .strip a { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
+    .strip svg, .reel button svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .reel button { display: none; }
+    @media (min-width: 760px), (hover: hover) and (pointer: fine) { /* 用滑鼠的人不能滑，視窗再窄也要有箭頭 */
+      .reel button:not([hidden]) { position: absolute; top: calc(var(--w) * .625 - 28px); left: 16px; display: grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: 50%; background: var(--a-ink); box-shadow: 0 0 0 2px #fff; color: #fff; cursor: pointer; transition: opacity .2s; }
+      .reel .fwd:not([hidden]) { left: auto; right: 16px; }
+      .reel button svg { width: 24px; height: 24px; }
+      .reel button[aria-disabled="true"] { opacity: 0; pointer-events: none; }
+    }
+
     /* 評審：類別標題＋大人數，頭像在左、名字在右 */
     .lead { margin-top: 14px; font-size: 16px; font-weight: 500; line-height: 1.8; }
     .jump { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 14px; font-size: 15px; font-weight: 700; }
@@ -143,7 +164,7 @@
     @media (hover: hover) {
       .stages a:hover small, .jump a:hover { text-decoration: underline; text-underline-offset: 4px; }
 
-      .next a:hover { background: #000; }
+      .next a:hover, .reel button:hover { background: #000; }
       .top10 a:hover h3 { text-decoration: underline; text-underline-offset: 5px; } .votes a:hover { text-decoration-color: currentColor; }
     }
 
@@ -177,6 +198,11 @@
       .votes { grid-template-columns: 200px minmax(0, 1fr); padding: 22px 0 18px; } .rest .lead + .votes { margin-top: 40px; border-top-width: 7px; }
       .votes h3 { font-size: 26px; } .votes h3 b { font-size: 76px; }
       .votes dl { grid-template-columns: 84px minmax(0, 1fr); } .votes dt { font-size: 16px; } .votes dd { gap: 0 28px; } .votes a { font-size: 19px; padding: 6px 0; }
+      .award .picks { --w: min(40vw, 540px, max(340px, (100vh - var(--header-h) - 130px) * .8)); }
+      .reel { margin-top: 40px; }
+      .strip { padding: 0 var(--pad); scroll-snap-type: x proximity; scroll-padding: 0 var(--pad); }
+      .strip li { scroll-snap-align: start; scroll-snap-stop: normal; }
+      .strip p { display: none; } .strip a { min-height: 56px; margin-left: 4px; font-size: 18px; }
       .cat { margin-top: 84px; }
       .cat header { padding-bottom: 20px; border-bottom-width: 7px; }
       .cat h3 { font-size: 48px; } .cat h3 span { display: inline; }
@@ -225,11 +251,10 @@
     <div class="top-text">
       <h1><span>2026 年度</span><span>拉麵評鑑</span></h1>
       <p>50個評審單位，從不同視角認識台灣拉麵。</p>
-      <!-- 還沒公布的先看得到標題、不能點；公布後換成連結 -->
       <ul class="stages">
         <li><a href="#judges">評審名單<small>看名單<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></small></a></li>
         <li><a href="#ranking">得票榜單<small>看榜單<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></small></a></li>
-        <li><span>評審一推<small>即將公布</small></span></li>
+        <li><a href="#picks">評審一推<small>看一推<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></small></a></li>
       </ul>
     </div>
   </section>
@@ -335,6 +360,30 @@
     </dl></div>
   </section>
 
+  <section class="picks" id="picks">
+    <div class="head">
+      <h2>評審一推</h2>
+      <p class="lead">評審從自己投的10間店裡挑1間，用自己的話介紹給大家。<br>分篇公布，先後順序跟名次無關。</p>
+    </div>
+    <div class="reel">
+      <ol class="strip" tabindex="0" aria-label="評審一推（一）">
+        <li><img src="/2026award/img/p1-00-1080.webp" srcset="/2026award/img/p1-00-800.webp 800w, /2026award/img/p1-00-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="推！評審一推（一）。不一定是第一名，是最想介紹給你的店。" width="1080" height="1350" loading="lazy" decoding="async"><p>往左滑，看10位評審的一推</p></li>
+        <li><img src="/2026award/img/p1-01-1080.webp" srcset="/2026award/img/p1-01-800.webp 800w, /2026award/img/p1-01-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="椪柑一推麵屋聚，臺中．中區，麵屋聚式-津輕煮干。台灣難得把煮干作為定番的店家，新鮮空運來台的各式煮干隨季節調整做出獨特的津輕風味 在台灣若想解煮干癮的一定要來吃" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=D00004"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>麵屋聚</a></li>
+        <li><img src="/2026award/img/p1-02-1080.webp" srcset="/2026award/img/p1-02-800.webp 800w, /2026award/img/p1-02-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="協會理事 國恩一推吞氣屋，臺北．大安，豚骨拉麵。東區榕樹下的吞氣屋，有著城市少見的從容。日本老闆守著吧台，熬著福岡傳承豚骨，入口濃郁收尾溫潤。我總拎啤酒找老闆，配麵與送上的小菜邊喝邊聊，是屋台的老派浪漫，也是忙碌日子的歸處——我心中的一推，吞氣屋。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00207"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>吞氣屋</a></li>
+        <li><img src="/2026award/img/p1-03-1080.webp" srcset="/2026award/img/p1-03-800.webp 800w, /2026award/img/p1-03-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="摩愛拉麵一推伊禾白湯，臺北．信義。老闆不僅有扎實的手藝，更具備豐富的想像力，讓他所創作的拉麵不只是美味，更能透過味覺，讓人聯想到他想傳達的意象。無論是食材的選用、搭配，或風味的呈現，都時常有令人眼睛一亮的巧思，每一碗都充滿驚喜與創意。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00093"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>伊禾白湯</a></li>
+        <li><img src="/2026award/img/p1-04-1080.webp" srcset="/2026award/img/p1-04-800.webp 800w, /2026award/img/p1-04-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="AD Cafe一推自在天 昆布水つけ麺，臺中．南區，特上昆布水沾麵、炭烤蔬食漢堡排、米。自在天以板前料理重新詮釋蔬食拉麵，台灣少見的昆布水沾麵，麵條浸潤昆布水，單吃就有鮮味，搭配兩款沾湯層次分明；炭烤蔬食漢堡排與特選精米，更顛覆蔬食想像，值得專程前往台中。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=D00042"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>自在天 昆布水つけ麺</a></li>
+        <li><img src="/2026award/img/p1-05-1080.webp" srcset="/2026award/img/p1-05-800.webp 800w, /2026award/img/p1-05-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="拉麵浪人Simon一推立浪Ramen，桃園．桃園，特撰熟成漬冬瓜拉麵。為了一碗拉麵的平衡和完整度，到連蔥花這一個細節都不放過。 那就是立浪Ramen的招牌「特撰熟成漬冬瓜拉麵」 從湯底、醬底、香味油到每一種配料都各司其職，處理得相當纖細 成為了更新我味覺資料庫的拉麵！" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=C00044"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>立浪Ramen</a></li>
+        <li><img src="/2026award/img/p1-06-1080.webp" srcset="/2026award/img/p1-06-800.webp 800w, /2026award/img/p1-06-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="拉麵吃漢一推らー麵 北商店，臺中．北屯，二郎系菜山拉麵。全台灣都很少見的二郎系，口味份量都很還原，爽快滿足又能維持佛心價格" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=D00032"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>らー麵 北商店</a></li>
+        <li><img src="/2026award/img/p1-07-1080.webp" srcset="/2026award/img/p1-07-800.webp 800w, /2026award/img/p1-07-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="洛屋/洛瓔 店主 小蘇一推塩琉 林森店，臺北．中山，干貝清湯拉麵。一句話， 只可意會，不可言傳。 台灣干貝清湯標竿， 一口湯下去直接升天👼" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00038"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>塩琉 林森店</a></li>
+        <li><img src="/2026award/img/p1-08-1080.webp" srcset="/2026award/img/p1-08-800.webp 800w, /2026award/img/p1-08-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="協會秘書長 齊一推麵屋また明日，高雄．前鎮，明日醬油拉麵。老闆出身於日本武藏，將W SOUP發揮到淋漓盡致，風味油使用煙燻手法，湯中有加入紅胡椒，讓湯的層次感更上一層，配料部分也是不馬虎，叉燒、溏心蛋，雲吞都是高水準，麵體和湯頭相性極佳，是完成度非常高的一碗" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=F00020"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>麵屋また明日</a></li>
+        <li><img src="/2026award/img/p1-09-1080.webp" srcset="/2026award/img/p1-09-800.webp 800w, /2026award/img/p1-09-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="92の拉麵記錄一推墨玖拉麵，臺南．中西，醬油雞豚拉麵。炙燒豬叉燒鹹香足肥瘦適中，雞叉燒是少數口感和風味都處理不錯的店家。 推薦和濃湯一拍即合的粗麵，鹹度推薦日本鹹，可以把醬油香和雞豚底的味道再往上推一個層次，餐後的蘋果醋也是解膩的好幫手。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=E00008"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>墨玖拉麵</a></li>
+        <li><img src="/2026award/img/p1-10-1080.webp" srcset="/2026award/img/p1-10-800.webp 800w, /2026award/img/p1-10-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="狸匠 Blue一推三冬麵舖，桃園．桃園，特製雞白湯拉麵。若三冬老闆的經營方式與認真還不是職人，我也找不出更多可以稱為職人的人了。從選材、烹飪到店內規劃、設備更新，根本賺了錢就往店內砸，這不是一個合格的經營人，但是絕對是值得推薦的一間拉麵店。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=C00042"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>三冬麵舖</a></li>
+        <li><img src="/2026award/img/p1-11-1080.webp" srcset="/2026award/img/p1-11-800.webp 800w, /2026award/img/p1-11-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="你的一推呢？寫在留言告訴大家。用分享代替批評，讓更多店被看見。" width="1080" height="1350" loading="lazy" decoding="async"><a href="https://www.instagram.com/p/DhZnpaeGGpm/" target="_blank" rel="noopener">到 IG 留言</a></li>
+      </ol>
+      <button type="button" class="back" aria-label="往前看" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><button type="button" class="fwd" aria-label="往後看" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+  </section>
+
   <section class="ink" id="judges">
     <h2>評審陣容</h2>
     <p class="lead">身分不同，在意的地方也不同，推薦的店才會更多元。</p>
@@ -347,7 +396,7 @@
         <li><span class="face"><img src="/2026award/face/d0bc0ce5b036.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>拉麵浪人</b></span></li>
         <li><span class="face"><img src="/2026award/face/1261792dc0be.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>侯董</b></span></li>
         <li><span class="face"><img src="/2026award/face/93e2ead63956.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>Stan<wbr>王</b></span></li>
-        <li><span class="face"><img src="/2026award/face/5a949cda9768.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>moairamen</b></span></li>
+        <li><span class="face"><img src="/2026award/face/5a949cda9768.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>摩愛拉麵</b></span></li>
         <li><span class="face"><img src="/2026award/face/80ba33632d95.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>Kyrios Yao<wbr>咖啡師</b></span></li>
         <li><span class="face"><img src="/2026award/face/05dc15763079.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>Masa</b></span></li>
         <li><span class="face"><img src="/2026award/face/72cb5e79ec97.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>streetmaster<wbr>9527</b><small>拉麵從業人員</small></span></li>
@@ -382,9 +431,9 @@
       <header><div><h3><span>拉麵店主</span><wbr></h3><p>最清楚一碗麵背後的功夫</p></div><strong>10</strong></header>
       <ul class="people">
         <li><span class="face"><img src="/2026award/face/d9f93f96fbae.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>伊禾白湯</b><small>阿正</small></span></li>
-        <li><span class="face"><img src="/2026award/face/46cd8531cbf5.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>柳町家拉麵</b></span></li>
+        <li><span class="face"><img src="/2026award/face/46cd8531cbf5.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>柳町家拉麵</b><small>小柳</small></span></li>
         <li><span class="face"><img src="/2026award/face/e9674c03e7f9.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>懸日拉麵</b><small>阿日</small></span></li>
-        <li><span class="face"><img src="/2026award/face/65777380fbcc.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>炙燃麵所</b></span></li>
+        <li><span class="face"><img src="/2026award/face/65777380fbcc.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>炙燃麵所</b><small>凱爸</small></span></li>
         <li><span class="face"><img src="/2026award/face/748f7d6bd477.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>三冬麵舖</b><small>李央任</small></span></li>
         <li><span class="face"><img src="/2026award/face/e5da3aa521c6.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>狸匠</b><small>Blue</small></span></li>
         <li><span class="face"><img src="/2026award/face/aee8f706b3e4.webp" alt="" width="240" height="240" loading="lazy" decoding="async"></span><span class="who"><b>洛屋／<wbr>洛瓔</b><small>小蘇</small></span></li>
@@ -439,7 +488,7 @@
 
   <section class="next">
     <div class="next-text">
-      <p>接下來，<br>公布評審一推</p>
+      <p>接下來，<br>還有更多一推</p>
       <a href="https://www.instagram.com/twramen.assoc/" target="_blank" rel="noopener">追蹤協會 IG</a>
     </div>
     <div aria-hidden="true">推!</div>
@@ -468,6 +517,17 @@
   });
   box.hidden = false;
 })();
+
+/* 評審一推的左右箭頭（電腦版）：一次移過看得到的張數，到底就收起來 */
+[].forEach.call(document.querySelectorAll('.reel'), function (r) {
+  var s = r.querySelector('.strip'), b = r.querySelectorAll('button'), calm = matchMedia('(prefers-reduced-motion: reduce)');
+  function sync() { b[0].setAttribute('aria-disabled', s.scrollLeft < 8); b[1].setAttribute('aria-disabled', s.scrollLeft > s.scrollWidth - s.clientWidth - 8); }
+  [].forEach.call(b, function (x, i) {
+    x.hidden = false;
+    x.addEventListener('click', function () { var w = s.children[0].offsetWidth; s.scrollBy({ left: (i ? 1 : -1) * w * Math.max(1, Math.floor(s.clientWidth / w)), behavior: calm.matches ? 'auto' : 'smooth' }); });
+  });
+  s.addEventListener('scroll', sync, { passive: true }); addEventListener('resize', sync); sync();
+});
 </script>
 
 <!-- 頁尾：由 assets/js/site-header.js 產生 -->
