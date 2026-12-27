@@ -97,10 +97,11 @@
     .votes dd { display: flex; flex-wrap: wrap; gap: 0 18px; }
     .votes a { padding: 5px 0; font-size: 16px; font-weight: 700; line-height: 1.5; text-decoration: underline; text-decoration-color: #cbc6bd; text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
 
-    /* 評審一推：IG 發過的圖左右接成一條，手機用滑的、電腦按箭頭；圖下面是店名，點了開店家頁 */
-    .award .picks { --w: min(94vw, max(340px, (100vh - var(--header-h) - 110px) * .8)); padding-left: 0; padding-right: 0; background: var(--mint); }
+    /* 評審一推：IG 發過的圖左右接成一條，手機用滑的、電腦按箭頭；圖下面是店名，點了開店家頁。一篇一條，底色跟封面一樣，新的在上面 */
+    .award .picks { --w: min(94vw, max(340px, (100vh - var(--header-h) - 110px) * .8)); padding-left: 0; padding-right: 0; padding-bottom: 0; background: var(--c); }
     .picks .head { padding: 0 var(--pad); }
-    .reel { position: relative; margin-top: 26px; }
+    .band { padding: 26px 0 40px; background: var(--c); scroll-margin-top: var(--header-h); }
+    .reel { position: relative; }
     .strip { list-style: none; display: flex; padding: 0 3vw; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
     .strip::-webkit-scrollbar { display: none; }
     .strip:focus-visible { outline-offset: -4px; }
@@ -199,7 +200,7 @@
       .votes h3 { font-size: 26px; } .votes h3 b { font-size: 76px; }
       .votes dl { grid-template-columns: 84px minmax(0, 1fr); } .votes dt { font-size: 16px; } .votes dd { gap: 0 28px; } .votes a { font-size: 19px; padding: 6px 0; }
       .award .picks { --w: min(40vw, 540px, max(340px, (100vh - var(--header-h) - 130px) * .8)); }
-      .reel { margin-top: 40px; }
+      .band { padding: 40px 0 72px; }
       .strip { padding: 0 var(--pad); scroll-snap-type: x proximity; scroll-padding: 0 var(--pad); }
       .strip li { scroll-snap-align: start; scroll-snap-stop: normal; }
       .strip p { display: none; } .strip a { min-height: 56px; margin-left: 4px; font-size: 18px; }
@@ -360,12 +361,29 @@
     </dl></div>
   </section>
 
-  <section class="picks" id="picks">
+  <section class="picks" id="picks" style="--c:#FF8B3D">
     <div class="head">
       <h2>評審一推</h2>
       <p class="lead">評審從自己投的10間店裡挑1間，用自己的話介紹給大家。<br>分篇公布，先後順序跟名次無關。</p>
     </div>
-    <div class="reel">
+    <div class="band" id="picks-2" style="--c:#FF8B3D"><div class="reel">
+      <ol class="strip" tabindex="0" aria-label="評審一推（二）">
+        <li><img src="/2026award/img/p2-00-1080.webp" srcset="/2026award/img/p2-00-800.webp 800w, /2026award/img/p2-00-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="推！評審一推（二）。不一定是第一名，是最想介紹給你的店。" width="1080" height="1350" loading="lazy" decoding="async"><p>往左滑，看10位評審的一推</p></li>
+        <li><img src="/2026award/img/p2-01-1080.webp" srcset="/2026award/img/p2-01-800.webp 800w, /2026award/img/p2-01-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="愛吃飯的Jamie一推ラーメン雪風，臺中．西區，特製醬油雞清湯拉麵、柚檸雞清湯拉麵、竹香雞清湯拉麵。我推薦今年新開的ラーメン雪風！位在台中西區主打清湯的拉麵店，定番是豚清湯和雞清湯，也不時推出有趣的雞清湯限定，例如竹筍限定和柚子限定都讓人印象深刻，老闆對於清湯很用心，舒服又好吃，還有那個糖心蛋和唐揚雞都要點啊！" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=D00088"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>ラーメン雪風</a></li>
+        <li><img src="/2026award/img/p2-02-1080.webp" srcset="/2026award/img/p2-02-800.webp 800w, /2026award/img/p2-02-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="協會會員 葳一推創作拉麵 悠然，臺北．中山，大雪(炙燒大腸頭味噌拉麵)(期間限定)。隱身於小巷中，不定期開放預約的小店，主打塩味與醬油的清湯派，時有特殊的限定口味，很喜歡每次來都有不同的新意，是很值得再訪的一間拉麵店呦" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00042"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>創作拉麵 悠然</a></li>
+        <li><img src="/2026award/img/p2-03-1080.webp" srcset="/2026award/img/p2-03-800.webp 800w, /2026award/img/p2-03-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="食べ먹자 Ramen｜我是RaYu一推醉心拉麵，新北．永和，限定-冷やしニラ煮干。第一次吃醉心拉麵時，就感受到店主夫婦的用心與熱忱，始終以親切、專業的態度待客。定番有著穩定且出色的美味與完成度。 推出的限定總是好吃到讓我笑著吃完每一碗，也有台灣相對不容易吃到的食材組合。 感謝有醉心" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=B00086"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>醉心拉麵</a></li>
+        <li><img src="/2026award/img/p2-04-1080.webp" srcset="/2026award/img/p2-04-800.webp 800w, /2026award/img/p2-04-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="拉麵獵人·鄭一推寶來軒，臺南．北區，特製博多豚骨拉麵、叉燒飯。我個人是蠻喜歡吃豚骨口味的拉麵，這間的湯頭很濃厚有時想換換口味的話醬料加下去不僅不違和還會覺得更好吃了，每次去雖然都要排隊，但吃完就會覺得很滿足，再來是他的叉燒飯太慢去還會吃不到，寶來軒一定要去吃一次" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=E00015"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>寶來軒</a></li>
+        <li><img src="/2026award/img/p2-05-1080.webp" srcset="/2026award/img/p2-05-800.webp 800w, /2026award/img/p2-05-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="拉麵浪人一推伊禾白湯，臺北．信義，時雨。磯香烏骨雞白湯 (期間限定)。讓人感動的味道" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00093"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>伊禾白湯</a></li>
+        <li><img src="/2026award/img/p2-06-1080.webp" srcset="/2026award/img/p2-06-800.webp 800w, /2026award/img/p2-06-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="三冬麵舖 店主 李央任一推炙燃麵所，新北．土城，醬油拉麵。雞湯的香氣加上醬油醬香、鮮味、酸感加乘，呈現出一碗非常平衡的醬油拉麵。配料豐富多樣用心，非常有誠意。充分體現日本文化那種誠意款待的職人精神，想必背後製作這碗拉麵的是個誠懇而且熱愛拉麵的人。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=B00034"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>炙燃麵所</a></li>
+        <li><img src="/2026award/img/p2-07-1080.webp" srcset="/2026award/img/p2-07-800.webp 800w, /2026award/img/p2-07-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="streetmaster9527（拉麵從業人員）一推麵屋鶴立，臺北．大同，雀蜂，昆布水清湯沾麵。只能說投票怎麼樣都是割愛。 又只能在有限中特推一間，更是心如刀割。 那在身為一個拉麵打工仔之前，我是個愛吃拉麵的拉麵人。 特推的原因也沒什麼。 只是想讓別人也看看我所看到的風景，由我呈現。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00169"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>麵屋鶴立</a></li>
+        <li><img src="/2026award/img/p2-08-1080.webp" srcset="/2026award/img/p2-08-800.webp 800w, /2026award/img/p2-08-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="協會常務監事 阿樂一推中華そば丸宗，新北．三重，鶏貝塩味拉麵（定番）。強調無化學調味料 使用天然食材萃取食材鮮味 定番的清湯或家系拉麵 天天吃也不膩 每當推出限定更是大排長龍 和え玉跟滷肉飯也是必點 人家說離日本最近的地方不在桃園 而是在三重國小站 日本百名店等級的美味" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=B00115"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>中華そば丸宗</a></li>
+        <li><img src="/2026award/img/p2-09-1080.webp" srcset="/2026award/img/p2-09-800.webp 800w, /2026award/img/p2-09-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="全麵啟動一推湮鯱，臺北．大安，花椒鰹昆布水•冷製豆乳擔擔沾麵（2026年9月期間限定）。這間是我少數從開業就一路追到現在、見證它越來越好的店！環境明亮乾淨，歷經快閃後進步驚人，這碗限定跳脫豚骨與雞白湯，花椒昆布水搭清爽豆乳胡麻沾湯，連溏心蛋都媲美日本名店，是我今年最愛的冷麵。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00209"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>湮鯱</a></li>
+        <li><img src="/2026award/img/p2-10-1080.webp" srcset="/2026award/img/p2-10-800.webp 800w, /2026award/img/p2-10-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="鹿鳴商店 店主 阿司一推麺や青鈴，臺南．永康。青鈴店主對於拉麵文化的推廣非常熱衷，且持續跑遍全台網羅各間拉麵店，其熱情讓人欽佩。 對於自家產品也持續研發精進，常推出令人驚喜的產品，每次回訪都會為我帶來靈感。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=E00034"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>麺や青鈴</a></li>
+        <li><img src="/2026award/img/p2-11-1080.webp" srcset="/2026award/img/p2-11-800.webp 800w, /2026award/img/p2-11-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="你的一推呢？寫在留言告訴大家。用分享代替批評，讓更多店被看見。" width="1080" height="1350" loading="lazy" decoding="async"><a href="https://www.instagram.com/p/DhcTA6zGPN_/" target="_blank" rel="noopener">到 IG 留言</a></li>
+      </ol>
+      <button type="button" class="back" aria-label="往前看" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><button type="button" class="fwd" aria-label="往後看" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div></div>
+    <div class="band" id="picks-1" style="--c:#86FFDC"><div class="reel">
       <ol class="strip" tabindex="0" aria-label="評審一推（一）">
         <li><img src="/2026award/img/p1-00-1080.webp" srcset="/2026award/img/p1-00-800.webp 800w, /2026award/img/p1-00-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="推！評審一推（一）。不一定是第一名，是最想介紹給你的店。" width="1080" height="1350" loading="lazy" decoding="async"><p>往左滑，看10位評審的一推</p></li>
         <li><img src="/2026award/img/p1-01-1080.webp" srcset="/2026award/img/p1-01-800.webp 800w, /2026award/img/p1-01-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="椪柑一推麵屋聚，臺中．中區，麵屋聚式-津輕煮干。台灣難得把煮干作為定番的店家，新鮮空運來台的各式煮干隨季節調整做出獨特的津輕風味 在台灣若想解煮干癮的一定要來吃" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=D00004"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>麵屋聚</a></li>
@@ -381,7 +399,7 @@
         <li><img src="/2026award/img/p1-11-1080.webp" srcset="/2026award/img/p1-11-800.webp 800w, /2026award/img/p1-11-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="你的一推呢？寫在留言告訴大家。用分享代替批評，讓更多店被看見。" width="1080" height="1350" loading="lazy" decoding="async"><a href="https://www.instagram.com/p/DhZnpaeGGpm/" target="_blank" rel="noopener">到 IG 留言</a></li>
       </ol>
       <button type="button" class="back" aria-label="往前看" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><button type="button" class="fwd" aria-label="往後看" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
-    </div>
+    </div></div>
   </section>
 
   <section class="ink" id="judges">
