@@ -97,6 +97,9 @@
     .votes dd { display: flex; flex-wrap: wrap; gap: 0 18px; }
     .votes a { padding: 5px 0; font-size: 16px; font-weight: 700; line-height: 1.5; text-decoration: underline; text-decoration-color: #cbc6bd; text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
 
+    /* 從最新消息點進來（#picks-3）直接跳到那一篇：邊捲邊換字型的話，上面會變矮、停錯位置；載完才恢復平滑捲動 */
+    html:not(.loaded) { scroll-behavior: auto; }
+
     /* 評審一推：IG 發過的圖左右接成一條，手機用滑的、電腦按箭頭；圖下面是店名，點了開店家頁。一篇一條，底色跟封面一樣，新的在上面 */
     .award .picks { --w: min(94vw, max(340px, (100vh - var(--header-h) - 110px) * .8)); padding-left: 0; padding-right: 0; padding-bottom: 0; background: var(--c); }
     .picks .head { padding: 0 var(--pad); }
@@ -361,11 +364,28 @@
     </dl></div>
   </section>
 
-  <section class="picks" id="picks" style="--c:#FF8B3D">
+  <section class="picks" id="picks" style="--c:#B69CFF">
     <div class="head">
       <h2>評審一推</h2>
       <p class="lead">評審從自己投的10間店裡挑1間，用自己的話介紹給大家。<br>分篇公布，先後順序跟名次無關。</p>
     </div>
+    <div class="band" id="picks-3" style="--c:#B69CFF"><div class="reel">
+      <ol class="strip" tabindex="0" aria-label="評審一推（三）">
+        <li><img src="/2026award/img/p3-00-1080.webp" srcset="/2026award/img/p3-00-800.webp 800w, /2026award/img/p3-00-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="推！評審一推（三）。不一定是第一名，是最想介紹給你的店。" width="1080" height="1350" loading="lazy" decoding="async"><p>往左滑，看10位評審的一推</p></li>
+        <li><img src="/2026award/img/p3-01-1080.webp" srcset="/2026award/img/p3-01-800.webp 800w, /2026award/img/p3-01-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="Kyrios Yao咖啡師一推鴨勝軒，雲林．斗六，秋刀魚甘露鴨清湯。雖然是連鎖的拉麵店，但很有自己的風格，融合在地的素材再加以創作，值得一來。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=M00006"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>鴨勝軒</a></li>
+        <li><img src="/2026award/img/p3-02-1080.webp" srcset="/2026award/img/p3-02-800.webp 800w, /2026award/img/p3-02-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="協會理事 岑儒一推自在天 昆布水つけ麺，臺中．南區，水蜜桃昆布水冷麵。水蜜桃與昆布的風味取得恰到好處的平衡，彼此不搶戲，反而相互襯托，麵條選用昆布水中相對少見的細麵，卻意外地合拍，光是單吃麵條就相當享受，配料中的生菜則有很好的轉味效果，最後還能搭配水蜜桃慕斯沾醬，變換另一種風味與吃法，整體相當有趣。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=D00042"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>自在天 昆布水つけ麺</a></li>
+        <li><img src="/2026award/img/p3-03-1080.webp" srcset="/2026award/img/p3-03-800.webp 800w, /2026award/img/p3-03-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="宏拉麵紀錄（拉麵從業人員）一推湮鯱，臺北．大安，限定 鮮魚昆布水沾麵。自己喜歡吃昆布水沾麵 今年湮鯱這碗蠻驚艷 沾湯跟麵條很融洽 立鱗燒跟魚肉都很好吃 裡面還有的竹筍 清甜可口很搭這碗沾麵 麵湯合一很像在日本吃拉麵的感覺 " width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00209"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>湮鯱</a></li>
+        <li><img src="/2026award/img/p3-04-1080.webp" srcset="/2026award/img/p3-04-800.webp 800w, /2026award/img/p3-04-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="鐵牛&amp;婷婷一推一蘭拉麵 台灣台北本店，臺北．信義。近10年來味道不變，有自己的用餐空間，還有出餐會喊日文的幸福。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00103"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>一蘭拉麵 台灣台北本店</a></li>
+        <li><img src="/2026award/img/p3-05-1080.webp" srcset="/2026award/img/p3-05-800.webp 800w, /2026award/img/p3-05-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="拉麵毛Mao一推古流拉麵，臺北．大同，古流特製拉麵鹽味。常常有外國的拉麵愛好者問我，台灣有沒有推薦的拉麵？日本食材做的日本拉麵不稀奇，但100%使用迪化街乾物，融合粵式、台式料理元素，獨屬於台灣風味的拉麵，除了古流之外找不到第二間店。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00175"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>古流拉麵</a></li>
+        <li><img src="/2026award/img/p3-06-1080.webp" srcset="/2026award/img/p3-06-800.webp 800w, /2026award/img/p3-06-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="懸日拉麵 阿日一推伊禾白湯，臺北．信義，白墨·魷貝介雞白湯。伊禾阿正的料理手法，重新定義了拉麵，讓台灣拉麵有了新的篇章，跳脫以往的風格，走出自己的路，深受大家喜愛。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00093"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>伊禾白湯</a></li>
+        <li><img src="/2026award/img/p3-07-1080.webp" srcset="/2026award/img/p3-07-800.webp 800w, /2026award/img/p3-07-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="hopefire一推創作拉麵 悠然，臺北．中山，関東煮風味鶏湯拉麵 寒露。2026悠然的創作依舊精彩，包括了首次出現的拌麵系列。 但我最喜歡的肯定是這碗『関東煮風味鶏湯拉麵 寒露』。 關東煮和拉麵，好理所當然的湯頭組合，這碗真的美味。 希望2027的悠然帶來更多創意給大家。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00042"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>創作拉麵 悠然</a></li>
+        <li><img src="/2026award/img/p3-08-1080.webp" srcset="/2026award/img/p3-08-800.webp 800w, /2026award/img/p3-08-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="協會理事 誠一推柳町家拉麵，新北．蘆洲，白醬油煮干拉麵。柳町家相信大家都很熟， 個人推的原因是：就算生意很好，也是很謙虛。 他們家的定番，尤其是餛飩，很中我的胃口。 這次的期間限定個人覺得真的很好吃， 是可以常吃也不會覺得負擔的煮干拉麵。 自己也會跟他們在日本吃吃喝喝， 所以把這個推給他們。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=B00111"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>柳町家拉麵</a></li>
+        <li><img src="/2026award/img/p3-09-1080.webp" srcset="/2026award/img/p3-09-800.webp 800w, /2026award/img/p3-09-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="沈某（拉麵從業人員）一推旨燕，臺北．中正，期間限定拉麵（限定 57 號）「阿威貝出汁」。阿威這碗貝出汁完全避開貝湯死鹹的通病，鮮貝搭乾貨把厚度疊得很足，貝油提香不搶戲。太勝 V6 咬勁跟掛湯力都在線，油封牡蠣濃郁爆鮮，配蜜香大里肌剛好做出對比，整體結構完整又耐喝。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=A00087"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>旨燕</a></li>
+        <li><img src="/2026award/img/p3-10-1080.webp" srcset="/2026award/img/p3-10-800.webp 800w, /2026award/img/p3-10-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="炙燃麵所 店主 凱爸一推拉麵一貴，新北．林口，濃厚雞白拉麵。從拉麵的湯頭、麵體到配料搭配，都能感受到店家對料理細節的重視。湯頭的風味有一定層次，與麵條之間的融合也相當重要，能讓整碗拉麵呈現出完整的風味表現。以拉麵料理的角度來看，除了基本功，更能看見店主對品質與出餐的堅持，以及滿腔熱血的職人精神。" width="1080" height="1350" loading="lazy" decoding="async"><a href="/finder.html?shop=B00079"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>拉麵一貴</a></li>
+        <li><img src="/2026award/img/p3-11-1080.webp" srcset="/2026award/img/p3-11-800.webp 800w, /2026award/img/p3-11-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="你的一推呢？寫在留言告訴大家。用分享代替批評，讓更多店被看見。" width="1080" height="1350" loading="lazy" decoding="async"><a href="https://www.instagram.com/p/DhfcH8AmPa8/" target="_blank" rel="noopener">到 IG 留言</a></li>
+      </ol>
+      <button type="button" class="back" aria-label="往前看" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><button type="button" class="fwd" aria-label="往後看" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div></div>
     <div class="band" id="picks-2" style="--c:#FF8B3D"><div class="reel">
       <ol class="strip" tabindex="0" aria-label="評審一推（二）">
         <li><img src="/2026award/img/p2-00-1080.webp" srcset="/2026award/img/p2-00-800.webp 800w, /2026award/img/p2-00-1080.webp 1080w" sizes="(min-width: 760px) min(40vw, 540px), 94vw" alt="推！評審一推（二）。不一定是第一名，是最想介紹給你的店。" width="1080" height="1350" loading="lazy" decoding="async"><p>往左滑，看10位評審的一推</p></li>
@@ -514,6 +534,8 @@
 </main>
 
 <script>
+addEventListener('load', function () { setTimeout(function () { document.documentElement.classList.add('loaded'); }, 300); });
+
 /* 榜單搜尋：店名或縣市。「台／臺」、全形半形、大小寫都當成一樣 */
 (function () {
   var norm = function (s) { return s.normalize('NFKC').toLowerCase().replace(/台/g, '臺').replace(/[\s\u2060]/g, ''); };
