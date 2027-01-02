@@ -130,8 +130,11 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  const LS_RESULTS = 'razuru_results_v1';        // 訪客成績（格式同 puzzleResults）；會員寫入失敗時也先暫存這裡
-  const LS_PLAY    = 'razuru_play_v1';           // 進行中這一題 { day, number, tries, done }
+  const LS_RESULTS = 'razuru_results_v1';        // 訪客成績（格式同 puzzleResults）；會員寫入失敗時也先暫存（自己的 key，見 keyOf）
+  const LS_PLAY    = 'razuru_play_v1';           // 進行中這一題 { day, number, tries, done }；玩完再加 { solved, m, p }、存好加 saved
+  // 上面兩個分帳號存（2027-01-02）：登入的人用「key:uid」，沒登入用原本的 key。之前不分：同一個瀏覽器 A 玩完登出、換 B 登入，
+  // A 的進度變成 B 的，還寫進 B 的帳號。首頁卡片（finder.html _rzPlayText）照同一個規則讀
+  const keyOf = (base, uid) => (uid ? base + ':' + uid : base);
   const LS_RULES   = 'razuru_rules_seen_v1';     // 看過玩法說明（第一次來才自動打開）
   const SS_LOGIN   = 'razuru_login_from_save';   // 從「登入即可保存」登入：記按下去的時間，redirect 回來也要送 puzzle_login
 
@@ -185,7 +188,7 @@
   const S = {
     user: null,
     started: false,      // 過了權限檢查
-    syncedUid: null,     // 哪個帳號已經把裝置成績併進去了
+    owner: null,         // 畫面上這一題是誰玩的：帳號 uid、沒登入＝null。進度、成績都照這個存（2027-01-02）
     settings: {},        // meta/puzzleSettings
     shownDay: null,      // 畫面上是哪一天（倒數用）
     day: null, number: null, category: '', hints: null, img: null,
@@ -298,6 +301,7 @@
 
   // ── 流程：登入狀態一變就排一次。還沒過權限 → 檢查、載入今天的題目；已經在玩 → 登入的話把裝置成績存進帳號；
   //    過了 00:00 才打開面板（或按「載入新題目」）→ 重讀今天的題目（S.newDay） ──
+  const uidNow = () => (S.user ? S.user.uid : null);
   let busy = false, again = false;
   async function queue() {
     if (busy) { again = true; return; }
@@ -305,9 +309,9 @@
     try {
       do {
         again = false;
-        if (!S.started) await run();
-        else if (S.newDay) { S.newDay = false; await reloadToday(); }
-        else if (S.user && S.syncedUid !== S.user.uid) await onLogin();
+        if (!S.started) { await run(); continue; }
+        if (uidNow() !== S.owner) await onSwitch();
+        if (S.newDay) { S.newDay = false; await reloadToday(); }   // 換帳號時也可能剛好過了 00:00：兩個都做
       } while (again);
     } catch (e) {
       console.error('[razuru] 載入失敗', e);   // 意料外的錯誤：不要一直停在「讀取中…」
@@ -324,16 +328,32 @@
     }
     if (!(await passGate())) return;
     S.started = true;
-    if (S.user) { S.syncedUid = S.user.uid; await syncDevice(); }
+    S.owner = uidNow();
+    if (S.user) await syncDevice();
     await loadToday();
   }
-  async function onLogin() {
-    if (S.practice) { S.syncedUid = S.user.uid; return; }   // 練習模式不碰成績
+  // 登入狀態變了：登入、登出、換帳號（在別的分頁換的也會通知到這裡；同一頁按登出會整頁重開）
+  async function onSwitch() {
+    if (S.practice) { S.owner = uidNow(); return; }   // 練習模式不碰成績
     // 帶 practice、先照常玩了今天的題目（權限開放給所有人時）才登入幹部以上的帳號：重新載入，進練習模式
     if (PRACTICE && (await myLevel()) >= ROLE_LEVEL.director) { reloadGame(); return; }
-    S.syncedUid = S.user.uid;
+    if (S.owner !== null) {   // 畫面上的是別人玩的：照新的身分重讀。面板關著就等下次打開（open()），owner 先不動，成績不會存錯人
+      if (!PANEL.classList.contains('open')) return;
+      S.owner = uidNow();
+      await reloadToday();
+      return;
+    }
+    // 沒登入時玩的，登入後就歸這個帳號
+    S.owner = uidNow();
+    const day = S.day || rzTwDay(new Date());   // 畫面上這一題的日子（可能剛過 00:00、也可能題目沒讀到）
+    await settleStale(day);
+    const play = takePlay(day);
     const moved = await syncDevice();
-    if (S.done && S.number) S.stats = await recordCurrent();
+    const base = await accountNow();
+    const row = base && S.number ? base.results[S.number] : null;
+    const mine = (row && row.t) || (play && play.tries);   // 今天已經在別台玩完、或這個帳號自己在這台玩過：看他自己的
+    if (mine && mine.join() !== S.tries.join()) { await reloadToday(); return; }
+    if (S.done && S.number) S.stats = row ? base : await recordCurrent();
     if (S.done) renderReveal();
     if (moved) toast('✓ 成績已存到帳號');
   }
@@ -369,6 +389,7 @@
   async function loadToday() {
     showState('<p class="pz-sub">讀取中…</p>', true);
     const day = rzTwDay(new Date());   // 用手機時間；讀得到哪一題由 Firestore 規則決定（publishAt）
+    const pBase = accountNow();        // 登入的人：帳號上的成績跟題目一起讀（今天已經在別台玩完就直接看結果；2027-01-02）
     let snap;
     try {
       snap = await db.collection('puzzleDays').doc(day).get();
@@ -384,7 +405,7 @@
       showError('題目讀取失敗');
       return;
     }
-    await settleStale(day);
+    const settled = await settleStale(day);
     S.shownDay = day;
     if (!snap.exists) {
       showState('<div class="pz-state-icon">😴</div><p><b>今天休息，明天見！</b></p><p class="pz-sub" id="pzStateNext"></p>');
@@ -412,9 +433,14 @@
     }
     const shops = await pShops;
     if (!shops) { showError('店家資料載入失敗'); return; }
+    const base = settled ? await accountNow() : await pBase;   // 剛補記過前一題：重讀，連勝才對
+    let row = null;
     try {
-      const play = lsGet(LS_PLAY);
-      setupGame(day, decodeDay(day, d), shops, play && play.day === day ? play.tries : []);
+      const q = decodeDay(day, d), play = takePlay(day);
+      row = (base && q.number && base.results[q.number]) || null;
+      const t = row && row.t;
+      setupGame(day, q, shops, t || (play ? play.tries : []));
+      if (t) lsSet(keyOf(LS_PLAY, S.owner), { day, number: q.number, tries: t, done: true, saved: true });   // 首頁卡片下次一打開就是「玩過了」
     } catch (e) {
       console.error('[razuru] 題目資料', e);
       showError('今天的題目資料有問題');
@@ -422,8 +448,8 @@
     }
     showGame();
     if (!lsGet(LS_RULES)) openRules();
-    if (S.done && S.number) {   // 今天已經玩完（重新整理）：讀成績來顯示；沒記到的話補記
-      S.stats = await recordCurrent();
+    if (S.done && S.number) {   // 今天已經玩完（重新整理、在別台玩完）：讀成績來顯示；沒記到的話補記
+      S.stats = row ? base : await recordCurrent();
       renderReveal();
     }
   }
@@ -437,17 +463,42 @@
     await loadToday();
   }
 
-  // 進行中的紀錄是之前的：有猜過、沒結束的正式題記成沒猜中（連勝歸零、連續遊玩照算），提示一行
+  // 這台裝置的進度是之前的（自己的；登入的人加上沒登入時玩的）：有猜過、沒結束的正式題記成沒猜中（連勝歸零、連續遊玩照算），
+  // 提示一行；玩完了但還沒存好就關掉的，補存（2027-01-02）。回傳有沒有記
   async function settleStale(today) {
-    const play = lsGet(LS_PLAY);
-    if (!play || play.day === today) return;
+    let wrote = false;
+    for (const k of S.owner === null ? [LS_PLAY] : [keyOf(LS_PLAY, S.owner), LS_PLAY]) {
+      const play = lsGet(k);
+      if (!play || String(play.day || '') >= today) continue;
+      const done = typeof rzStaleDone === 'function' ? rzStaleDone(play, today) : null;   // 快取裡的舊版 puzzle-core 沒有
+      const stale = rzStaleUnfinished(play, today);
+      if (done) { await recordResult(done.number, done.n, done.solved, done.extra); wrote = true; }
+      if (stale) {
+        const st = await recordResult(stale.number, stale.n, false);   // 沒玩完、答案沒公布過：不帶題目代號，之後重出照樣算第一次
+        wrote = true;
+        const r = st && st.results[stale.number];
+        if (r && !r.solved && r.n === stale.n) {   // 帳號上已經有那題的成績（在別台玩完了）就不用提示
+          const when = stale.day === rzAddDays(today, -1) ? '昨天'
+                     : /^\d{4}-\d{2}-\d{2}$/.test(stale.day) ? rzDayLabel(stale.day) : '之前';
+          showNotice(`${when}的 #${stale.number} 沒有猜完，已經結束。`);
+        }
+      }
+      lsDel(k);   // 記好才刪：記到一半就關掉，下次再記（同一題不會重複記）
+    }
+    return wrote;
+  }
+
+  // 這個身分今天的進度（沒有＝null）。登入的人：這台裝置上沒登入時玩的就歸他，搬到自己的 key（之後登出、換別的帳號拿不到）；
+  // 自己的已經玩完就不要那份
+  function takePlay(day) {
+    const at = k => { const p = lsGet(k); return p && p.day === day && Array.isArray(p.tries) ? p : null; };
+    const own = at(keyOf(LS_PLAY, S.owner));
+    const guest = S.owner === null ? null : at(LS_PLAY);
+    if (!guest) return own;
     lsDel(LS_PLAY);
-    const stale = rzStaleUnfinished(play, today);
-    if (!stale) return;
-    await recordResult(stale.number, stale.n, false);   // 沒玩完、答案沒公布過：不帶題目代號，之後重出照樣算第一次
-    const when = stale.day === rzAddDays(today, -1) ? '昨天'
-               : /^\d{4}-\d{2}-\d{2}$/.test(stale.day) ? rzDayLabel(stale.day) : '之前';
-    showNotice(`${when}的 #${stale.number} 沒有猜完，已經結束。`);
+    if (own && own.done) return own;
+    lsSet(keyOf(LS_PLAY, S.owner), guest);
+    return guest;
   }
 
   // puzzleDays 文件 → 遊戲用的題目（解混淆）。練習題用 rzPracticeDay 轉成同樣格式（2026-12-01 從 setupGame 拆出來）
@@ -496,7 +547,7 @@
   async function startPractice(mode) {
     S.started = true;
     S.practice = true;
-    S.syncedUid = S.user ? S.user.uid : null;   // 練習模式不碰成績，之後登入登出都不用併成績
+    S.owner = uidNow();   // 練習模式不碰成績，之後登入登出都不用併成績
     P.mode = mode;
     $('pzPracticeBar').hidden = false;
     showState('<p class="pz-sub">讀取練習題目中…</p>', true);
@@ -1199,7 +1250,11 @@
     if (S.done || (id !== null && S.tries.includes(id))) return;
     S.tries = S.tries.concat([id]);
     S.done = rzEnded(marksNow());
-    if (!S.practice && !lsSet(LS_PLAY, { day: S.day, number: S.number, tries: S.tries, done: S.done })) S.noStorage = true;   // 練習不存進度
+    if (!S.practice) {   // 練習不存進度
+      const play = { day: S.day, number: S.number, tries: S.tries, done: S.done };
+      if (S.done) { const x = extraNow(); play.solved = rzPassed(marksNow()); if (x.m) play.m = x.m; if (x.p) play.p = x.p; }   // 還沒存好就關掉：之後補存（settleStale）
+      if (!lsSet(keyOf(LS_PLAY, S.owner), play)) S.noStorage = true;
+    }
     if (S.tries.length === 1) ga('puzzle_play', { puzzle_number: gaNo() });
     S.selected = null;
     input.value = '';
@@ -1217,7 +1272,10 @@
     ga('puzzle_finish', { puzzle_number: gaNo(), result: passed ? String(S.tries.length) : 'X', category: S.category });
     $('pzReveal').scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (S.number) {
-      S.stats = await recordCurrent();
+      const who = S.owner;
+      const st = await recordCurrent();
+      if (S.owner !== who) return;   // 還在存就登入、換帳號了：畫面由 onSwitch 處理
+      S.stats = st;
       renderReveal();
     }
   }
@@ -1453,16 +1511,24 @@
     return rest;
   }
 
-  const resultsRef = () => db.collection('puzzleResults').doc(S.user.uid);
-  async function readAccount() {
-    const snap = await resultsRef().get();
+  const resultsRef = uid => db.collection('puzzleResults').doc(uid);
+  async function readAccount(uid) {
+    const snap = await resultsRef(uid).get();
     return (snap.exists && rzCleanStats(snap.data())) || rzEmptyStats();
+  }
+  // 帳號上的成績；沒登入、警示用戶、讀不到＝null
+  async function accountNow() {
+    const uid = S.owner;
+    if (uid === null) return null;
+    await settleRole();
+    if (uidNow() !== uid || restricted()) return null;
+    try { return await readAccount(uid); } catch (e) { console.error('[razuru] 帳號成績讀取失敗', e); return null; }
   }
   // 存好才重算獎章（2026-12-02）：晚 1.5 秒，先讓玩家看到答案；登入時「搬裝置成績＋補記今天」連著寫只算一次。
   // 設定裡沒有 Razuru 獎章時 badgesOnAction 不會多讀（js/badges.js）
   let badgeTimer = 0;
-  async function writeAccount(stats) {
-    await resultsRef().set(Object.assign(rzStatsDoc(stats), { updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
+  async function writeAccount(uid, stats) {
+    await resultsRef(uid).set(Object.assign(rzStatsDoc(stats), { updatedAt: firebase.firestore.FieldValue.serverTimestamp() }));
     if (typeof badgesOnAction !== 'function') return;
     clearTimeout(badgeTimer);
     badgeTimer = setTimeout(() => {
@@ -1488,16 +1554,18 @@
 
   // 記一題成績，回傳最新成績（顯示用）。試玩日沒有題號，不記。
   // 會員：先讀帳號上的再寫回（兩台裝置都在玩也不會蓋掉對方），寫不進去就先存這台裝置、下次打開再合併；訪客、警示用戶：只存這台裝置
-  // extra＝{ m, p }：猜中分店或只有品牌、題目代號（年度積分用，2026-12-03；puzzle-schema.md §一 4.）
+  // extra＝{ m, p, t }：猜中分店或只有品牌、題目代號（年度積分用，2026-12-03）、猜了哪幾家（2027-01-02）；puzzle-schema.md §一 4.
+  // 存給玩這一題的人（S.owner）：中途換了帳號也不會存到新的帳號
   async function recordResult(number, n, solved, extra) {
     if (!number) return null;
-    if (S.user) await settleRole();
-    if (S.user && !restricted()) {
+    const uid = S.owner;
+    if (uid !== null) await settleRole();
+    if (uid !== null && uidNow() === uid && !restricted()) {
       try {
-        const base = await readAccount();
+        const base = await readAccount(uid);
         if (base.results[number]) { S.saveFailed = false; return base; }   // 已經記過（別台裝置、或重新整理）
         const next = await rzComputeStats(rzWithResult(base.results, number, n, solved, extra), base, isRest, voidsNow());
-        await writeAccount(next);
+        await writeAccount(uid, next);
         S.saveFailed = false;
         return next;
       } catch (e) {
@@ -1505,35 +1573,56 @@
         S.saveFailed = true;
       }
     }
-    const local = rzCleanStats(lsGet(LS_RESULTS)) || rzEmptyStats();
+    const k = keyOf(LS_RESULTS, uid);
+    const local = rzCleanStats(lsGet(k)) || rzEmptyStats();
     if (local.results[number]) return local;
     const next = await rzComputeStats(rzWithResult(local.results, number, n, solved, extra), local, isRest, voidsNow());
-    if (!lsSet(LS_RESULTS, next)) S.noStorage = true;
+    if (uid === null && S.owner !== null) return next;   // 還在算就登入了：這題已經歸那個帳號（onSwitch 會存），不要留一份給下一個登入的人
+    if (!lsSet(k, next)) S.noStorage = true;
     return next;
   }
-  // 畫面上這一題（已經結束）的成績
-  function recordCurrent() {
-    const marks = marksNow();
-    return recordResult(S.number, S.tries.length, rzPassed(marks), rzResultExtra(marks, S.answer, S.list, S.img));
+  // 畫面上這一題（已經結束）的成績。存好了在進度上記一筆 saved，隔天就不用再補存
+  const extraNow = () => Object.assign(rzResultExtra(marksNow(), S.answer, S.list, S.img), { t: S.tries });
+  async function recordCurrent() {
+    const k = keyOf(LS_PLAY, S.owner), day = S.day;
+    const st = await recordResult(S.number, S.tries.length, rzPassed(marksNow()), extraNow());
+    const play = lsGet(k);
+    if (play && play.day === day && play.done && !play.saved) lsSet(k, Object.assign(play, { saved: true }));
+    return st;
+  }
+
+  // 沒登入時存在這台裝置的成績，登入後就歸這個帳號：先搬到他自己的 key（就算接下來存不進帳號，別的帳號也拿不到）
+  async function takeResults() {
+    const guest = rzCleanStats(lsGet(LS_RESULTS));
+    if (guest && Object.keys(guest.results).length) {
+      const k = keyOf(LS_RESULTS, S.owner), own = rzCleanStats(lsGet(k));
+      const both = !own ? guest : await rzComputeStats(rzMergeResults(own.results, guest.results),
+        { maxStreak: Math.max(own.maxStreak, guest.maxStreak), maxPlayStreak: Math.max(own.maxPlayStreak, guest.maxPlayStreak) }, isRest, voidsNow());
+      if (!lsSet(k, both)) return;
+    }
+    lsDel(LS_RESULTS);
   }
 
   // 登入時：這台裝置上的成績（訪客時玩的、或寫入失敗暫存的）併進帳號，成功才刪。回傳有沒有搬過去
   // 警示用戶不併（成績留在這台裝置）
   async function syncDevice() {
+    const uid = S.owner, k = keyOf(LS_RESULTS, uid);
+    await takeResults();
     await settleRole();
-    if (restricted()) return false;
-    const local = rzCleanStats(lsGet(LS_RESULTS));
+    if (uidNow() !== uid || restricted()) return false;
+    const local = rzCleanStats(lsGet(k));
     if (!local) return false;
-    if (!Object.keys(local.results).length) { lsDel(LS_RESULTS); return false; }
+    if (!Object.keys(local.results).length) { lsDel(k); return false; }
     try {
-      const base = await readAccount();
+      const base = await readAccount(uid);
+      if (Object.keys(local.results).every(no => base.results[no])) { lsDel(k); return false; }   // 帳號上都有了：以帳號的為準
       const prev = {
         maxStreak: Math.max(base.maxStreak, local.maxStreak),
         maxPlayStreak: Math.max(base.maxPlayStreak, local.maxPlayStreak),
       };
       const next = await rzComputeStats(rzMergeResults(base.results, local.results), prev, isRest, voidsNow());
-      await writeAccount(next);
-      lsDel(LS_RESULTS);
+      await writeAccount(uid, next);
+      lsDel(k);
       return true;
     } catch (e) {
       console.error('[razuru] 裝置成績併進帳號失敗', e);
@@ -1561,6 +1650,7 @@
       ga('puzzle_view');
       Board.fit();
       if (S.started && !S.practice && S.shownDay && rzTwDay(new Date()) !== S.shownDay) { S.newDay = true; queue(); }
+      else if (S.started && uidNow() !== S.owner) queue();   // 面板關著的時候換了帳號
     },
     // 關面板：收起玩法說明、搜尋清單、鍵盤
     close() {

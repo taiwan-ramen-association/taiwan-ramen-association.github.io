@@ -13,7 +13,7 @@
 //         （3×3 拼圖，2026-12-01 起取代馬賽克）
 //   練習  rzNameLength, rzPracticeable, rzSeedOf, rzPracticeDay, rzShuffle（練習模式 finder.html?page=razuru&practice，2026-12-01）
 //   題組  rzPublicCredit, rzPracticeItem, rzPracticeItemOk, rzPracticeSig, rzPracticeSetDoc（幹部練習題組 puzzlePractice/current）
-//   成績  rzEmptyStats, rzCleanStats, rzResultExtra, rzWithResult, rzMergeResults, rzComputeStats, rzStatsDoc, rzStaleUnfinished
+//   成績  rzEmptyStats, rzCleanStats, rzResultExtra, rzWithResult, rzMergeResults, rzComputeStats, rzStatsDoc, rzStaleUnfinished, rzStaleDone
 
 var RZ_MAX_TRIES = 6;
 var RZ_NEAR_KM = 50;          // 🟧：不同縣市、直線 50 公里內
@@ -286,6 +286,8 @@ function rzShareText(number, marks, solved, label) {
 // m、p 給年度積分用（2026-12-03 加；當天沒記，之後補不回來）：
 //   m  過關、而且這題有其他營業中的同品牌分店才記：'shop'＝猜中照片這家、'brand'＝猜中同品牌的其他分店
 //   p  題目代號（同一題重出，一年只算第一次）。沒猜中也記，因為答案已經公布；跨日沒玩完的不記，答案沒公布
+// t（2027-01-02 加）：依順序猜了哪幾家（店家 ID；跳過＝null，同 razuru_play_v1 的 tries）。在別台裝置打開時，用它畫出一樣的結束畫面；
+//   帳號上只留最後一題的（rzStatsDoc）；跨日沒玩完的不記，2027-01-02 以前的成績也沒有
 var RZ_PUZZLE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 function rzEmptyStats() {
   return { results: {}, streak: 0, maxStreak: 0, playStreak: 0, maxPlayStreak: 0, lastSolved: null, lastPlayed: null };
@@ -308,11 +310,13 @@ function rzResultExtra(marks, answer, list, img) {
   if (p) out.p = p;
   return out;
 }
-// 一題的成績；m、p 格式不對就不留（m 只有過關才有意義）
+// 一題的成績；m、p、t 格式不對就不留（m 只有過關才有意義；t 要跟次數對得上）
 function rzResult(n, solved, extra) {
   var out = { n: n, solved: solved };
   if (solved && extra && (extra.m === 'shop' || extra.m === 'brand')) out.m = extra.m;
   if (extra && typeof extra.p === 'string' && RZ_PUZZLE_ID.test(extra.p)) out.p = extra.p;
+  var t = rzCleanTries(extra && extra.t);
+  if (t.length && t.length === n) out.t = t;
   return out;
 }
 // localStorage 可能被改壞；一律整理過再用
@@ -400,9 +404,15 @@ async function rzComputeStats(results, prev, isRest, voids) {
   return out;
 }
 // 寫進 puzzleResults/{uid} 的欄位（＝firestore.rules validPuzzleResults 的白名單；updatedAt 由 js/razuru.js 加伺服器時間）
+// t 只留最後一題的：在別台打開今天這題才用得到，每題都留的話文件和索引會一直變大
 function rzStatsDoc(s) {
+  var results = Object.assign({}, s.results);
+  Object.keys(results).forEach(function (k) {
+    var r = results[k];
+    if (r.t && Number(k) !== s.lastPlayed) results[k] = rzResult(r.n, r.solved, { m: r.m, p: r.p });
+  });
   return {
-    results: s.results, streak: s.streak, maxStreak: s.maxStreak,
+    results: results, streak: s.streak, maxStreak: s.maxStreak,
     playStreak: s.playStreak, maxPlayStreak: s.maxPlayStreak,
     lastSolved: s.lastSolved, lastPlayed: s.lastPlayed,
   };
@@ -414,6 +424,14 @@ function rzStaleUnfinished(play, today) {
   var tries = rzCleanTries(play.tries);
   if (!rzNo(play.number) || !tries.length) return null;
   return { day: String(play.day || ''), number: play.number, n: tries.length };
+}
+// 同上，但那題玩完了、成績還沒存好就關掉（在 App 裡的瀏覽器玩完直接關、網路慢；2027-01-02）→ 回 { number, n, solved, extra } 補存；
+// 已經存好（saved）、試玩日、舊格式（沒有 solved）回 null
+function rzStaleDone(play, today) {
+  if (!play || typeof play !== 'object' || play.day === today || !play.done || play.saved || typeof play.solved !== 'boolean') return null;
+  var tries = rzCleanTries(play.tries);
+  if (!rzNo(play.number) || !tries.length) return null;
+  return { number: play.number, n: tries.length, solved: play.solved, extra: { m: play.m, p: play.p, t: tries } };
 }
 
 // ── 練習模式（finder.html?page=razuru&practice，只有 admin；2026-12-01）──

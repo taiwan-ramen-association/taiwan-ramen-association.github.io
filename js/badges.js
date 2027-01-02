@@ -143,7 +143,17 @@ function _bdgLoadCounts() {
       if (!pz.annual) ok = false;
       const pr = pz.stats;
       _bdgCounts = { reviews, menus, crafts: cr, puzzle: { maxStreak: pr.maxStreak, plays: pr.plays, made: pm }, ok, annual: pz.annual };
+      if (typeof renderHomeFeature === 'function') renderHomeFeature();   // 首頁卡片、任務頁橫條的「今天玩過沒」（badgesPuzzleDone）
     });
+}
+
+// 今天的 Razuru，帳號上有成績了沒（2027-01-02）：在別台裝置玩完，這台的首頁卡片、任務頁橫條也看得出來（finder.html _rzPlayText）。
+// 用上面讀好的成績和上線日，不多讀；沒登入、還沒讀到回 false
+function badgesPuzzleDone(day) {
+  const p = _bdgUid && _bdgCounts && _bdgCounts.annual && _bdgCounts.annual.puzzle;
+  if (!p || !/^\d{4}-\d{2}-\d{2}$/.test(p.launchDate)) return false;
+  const no = Math.round((Date.parse(day) - Date.parse(p.launchDate)) / 86400000) + 1;
+  return !!(p.results && p.results[no]);
 }
 
 function _bdgShopOf(id) {

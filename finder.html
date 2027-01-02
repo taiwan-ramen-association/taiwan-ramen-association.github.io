@@ -4633,16 +4633,22 @@ function _rzIsOpen() {
   return !!(p && p.classList.contains('open'));
 }
 
-// 首頁卡片、任務頁橫條的小字：「今天玩過沒」只看這台裝置的進度（js/razuru.js 存的
-// localStorage razuru_play_v1：{ day, number, tries, done }），不讀 Firestore。不能玩（perm 不夠）的固定寫「每天一題」
+// 首頁卡片、任務頁橫條的小字：「今天玩過沒」看這台裝置的進度（js/razuru.js 存的 localStorage razuru_play_v1：
+// { day, number, tries, done }，分帳號存：登入的人是 razuru_play_v1:uid），加上帳號上的成績（在別台玩完的；獎章讀好的，
+// js/badges.js badgesPuzzleDone，這裡不讀 Firestore；2027-01-02）。不能玩（perm 不夠）的固定寫「每天一題」
 function _rzPlayText(locked) {
   const MAX = 6;   // 同 js/puzzle-core.js RZ_MAX_TRIES（那支 finder 打開時不載）
   if (locked) return '每天一題，猜猜是哪家店';
-  let play = null;
-  try { play = JSON.parse(localStorage.getItem('razuru_play_v1') || 'null'); } catch (e) { play = null; }
   const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);   // 台灣日期（同 puzzle-core.js rzTwDay）
-  const n = play && play.day === today && Array.isArray(play.tries) ? play.tries.length : 0;
-  if (n && play.done) return '今天玩過了，明天見';
+  const at = k => {
+    try { const p = JSON.parse(localStorage.getItem(k) || 'null'); return p && p.day === today && Array.isArray(p.tries) && p.tries.length ? p : null; }
+    catch (e) { return null; }
+  };
+  const uid = typeof auth !== 'undefined' && auth.currentUser ? auth.currentUser.uid : '';
+  const own = uid ? at('razuru_play_v1:' + uid) : null, guest = at('razuru_play_v1');
+  const play = own && (own.done || !guest) ? own : guest;   // 沒登入時玩的，登入後打開遊戲就歸這個帳號（同 js/razuru.js takePlay）
+  if ((play && play.done) || (uid && typeof badgesPuzzleDone === 'function' && badgesPuzzleDone(today))) return '今天玩過了，明天見';
+  const n = play ? play.tries.length : 0;
   if (n) return `進行中・已用 ${Math.min(n, MAX)}／${MAX} 次`;
   return '每天一題，猜猜是哪家店';
 }
